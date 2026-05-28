@@ -13,10 +13,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.view.View;
 import android.database.sqlite.SQLiteDatabase;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -1566,7 +1566,6 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
 
         final String packageName = getPackageName();
         final String sha1 = "94:CB:8F:A3:59:B7:F7:BE:51:31:F6:D3:46:BE:68:AE:BF:A8:15:BF";
-        final String safeCode = sha1 + ";" + packageName;
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -1578,22 +1577,19 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         hint.setTextSize(14);
         layout.addView(hint);
 
-        // 分隔
-        layout.addView(new TextView(this)); // spacing
-
-        // 包名（可点击复制）
+        // 包名（点击复制）
         TextView pkgLabel = new TextView(this);
-        pkgLabel.setText("📦 包名");
+        pkgLabel.setText("📦 点击复制包名");
         pkgLabel.setTextSize(13);
-        pkgLabel.setTextColor(0xFF666666);
+        pkgLabel.setTextColor(0xFF888888);
         layout.addView(pkgLabel);
 
         TextView pkgValue = new TextView(this);
         pkgValue.setText(packageName);
-        pkgValue.setTextSize(16);
+        pkgValue.setTextSize(18);
         pkgValue.setTypeface(null, android.graphics.Typeface.BOLD);
-        pkgValue.setTextIsSelectable(true);
-        pkgValue.setPadding(0, 6, 0, 12);
+        pkgValue.setTextColor(0xFF333333);
+        pkgValue.setPadding(0, 6, 0, 16);
         pkgValue.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("package", packageName));
@@ -1601,19 +1597,19 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         });
         layout.addView(pkgValue);
 
-        // SHA1（可点击复制）
+        // SHA1（点击复制）
         TextView shaLabel = new TextView(this);
-        shaLabel.setText("🔑 SHA1 指纹");
+        shaLabel.setText("🔑 点击复制 SHA1 指纹");
         shaLabel.setTextSize(13);
-        shaLabel.setTextColor(0xFF666666);
+        shaLabel.setTextColor(0xFF888888);
         layout.addView(shaLabel);
 
         TextView shaValue = new TextView(this);
         shaValue.setText(sha1);
-        shaValue.setTextSize(16);
+        shaValue.setTextSize(18);
         shaValue.setTypeface(null, android.graphics.Typeface.BOLD);
-        shaValue.setTextIsSelectable(true);
-        shaValue.setPadding(0, 6, 0, 12);
+        shaValue.setTextColor(0xFF333333);
+        shaValue.setPadding(0, 6, 0, 16);
         shaValue.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("sha1", sha1));
@@ -1621,26 +1617,20 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         });
         layout.addView(shaValue);
 
-        // 完整安全码（一键复制）
-        Button copyBtn = new Button(this);
-        copyBtn.setText("复制完整安全码  " + sha1 + ";" + packageName);
-        copyBtn.setTextSize(12);
-        copyBtn.setAllCaps(false);
-        copyBtn.setPadding(16, 10, 16, 10);
-        copyBtn.setOnClickListener(v -> {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("safecode", safeCode));
-            GoUtils.DisplayToast(this, "安全码已复制");
-        });
-        layout.addView(copyBtn);
-
-        // 分隔
-        TextView divider = new TextView(this);
-        divider.setText("─────────────────────\n然后在此输入 API Key：");
-        divider.setTextSize(12);
-        divider.setTextColor(0xFF999999);
-        divider.setPadding(0, 12, 0, 6);
+        // 分隔线
+        View divider = new View(this);
+        divider.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        divider.setBackgroundColor(0xFFDDDDDD);
+        divider.setPadding(0, 8, 0, 8);
         layout.addView(divider);
+
+        // 输入提示
+        TextView inputHint = new TextView(this);
+        inputHint.setText("在 lbsyun.baidu.com 创建应用后，粘贴 API Key：");
+        inputHint.setTextSize(12);
+        inputHint.setTextColor(0xFF666666);
+        inputHint.setPadding(0, 4, 0, 6);
+        layout.addView(inputHint);
 
         EditText input = new EditText(this);
         input.setHint("粘贴百度地图 API Key");
@@ -1655,18 +1645,8 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
             String key = input.getText().toString().trim();
             if (!key.isEmpty()) {
                 prefs.edit().putString("api_key", key).apply();
-                try {
-                    com.baidu.mapapi.SDKInitializer.setAgreePrivacy(this, true);
-                    com.baidu.location.LocationClient.setAgreePrivacy(true);
-                    com.baidu.mapapi.SDKInitializer.setApiKey(key);
-                    com.baidu.mapapi.SDKInitializer.initialize(MainActivity.this);
-                    com.baidu.mapapi.SDKInitializer.setCoordType(com.baidu.mapapi.CoordType.BD09LL);
-                    recreate();
-                } catch (Exception e) {
-                    XLog.e(Obs.tag(), "Baidu SDK re-init failed: " + e.getMessage());
-                    GoUtils.DisplayToast(this, "Key 配置失败，请重新设置");
-                    checkBaiduApiKey();
-                }
+                // 直接重启 Activity，GoApplication 会从 SharedPreferences 读取 key 重新初始化
+                recreate();
             } else {
                 GoUtils.DisplayToast(this, "Key 不能为空");
                 checkBaiduApiKey();
