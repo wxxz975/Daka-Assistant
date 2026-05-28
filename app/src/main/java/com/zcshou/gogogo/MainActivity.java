@@ -13,6 +13,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.database.sqlite.SQLiteDatabase;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -204,6 +207,9 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
 
         sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         mOkHttpClient = new OkHttpClient();
+
+        // 检查百度地图 API Key 是否已配置
+        checkBaiduApiKey();
 
         initNavigationView();
 
@@ -1170,8 +1176,8 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     // 记录请求的位置信息
     private void recordCurrentLocation(double lng, double lat) {
         //参数坐标系：bd09
-        final String safeCode = BuildConfig.MAPS_SAFE_CODE;
-        final String ak = sharedPreferences.getString("setting_map_key", BuildConfig.MAPS_API_KEY);
+        final String safeCode = "";
+        final String ak = sharedPreferences.getString("setting_map_key", "");
         double[] latLng = MapUtils.bd2wgs(lng, lat);
         //bd09坐标的位置信息
         String mapApiUrl = "https://api.map.baidu.com/reverse_geocoding/v3/?ak=" + ak + "&output=json&coordtype=bd09ll" + "&location=" + lat + "," + lng + "&mcode=" + safeCode;
@@ -1549,5 +1555,54 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
             intent.addCategory("android.intent.category.DEFAULT");
             startActivity(intent);
         }
+    }
+
+    /*============================== 百度地图 API Key 配置检查 ==============================*/
+    private void checkBaiduApiKey() {
+        SharedPreferences prefs = getSharedPreferences("baidu_map_prefs", MODE_PRIVATE);
+        String apiKey = prefs.getString("api_key", "");
+        if (!apiKey.isEmpty()) return;
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(60, 40, 60, 20);
+
+        TextView hint = new TextView(this);
+        hint.setText("请先配置百度地图 API Key（前往 lbsyun.baidu.com 注册）\n\n包名: " + getPackageName());
+        hint.setTextSize(14);
+        layout.addView(hint);
+
+        EditText input = new EditText(this);
+        input.setHint("输入百度地图 API Key");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        layout.addView(input);
+
+        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
+        builder.setTitle("配置百度地图 Key");
+        builder.setView(layout);
+        builder.setCancelable(false);
+        builder.setPositiveButton("确定", (dialog, which) -> {
+            String key = input.getText().toString().trim();
+            if (!key.isEmpty()) {
+                prefs.edit().putString("api_key", key).apply();
+                try {
+                    com.baidu.mapapi.SDKInitializer.setAgreePrivacy(this, true);
+                    com.baidu.location.LocationClient.setAgreePrivacy(true);
+                    com.baidu.mapapi.SDKInitializer.setApiKey(key);
+                    com.baidu.mapapi.SDKInitializer.initialize(MainActivity.this);
+                    com.baidu.mapapi.SDKInitializer.setCoordType(com.baidu.mapapi.CoordType.BD09LL);
+                    recreate();
+                } catch (Exception e) {
+                    XLog.e(Obs.tag(), "Baidu SDK re-init failed: " + e.getMessage());
+                    GoUtils.DisplayToast(this, "Key 配置失败，请重新设置");
+                    checkBaiduApiKey();
+                }
+            } else {
+                GoUtils.DisplayToast(this, "Key 不能为空");
+                checkBaiduApiKey();
+            }
+        });
+        builder.setNegativeButton("退出", (dialog, which) -> finish());
+        builder.show();
     }
 }

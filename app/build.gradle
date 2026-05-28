@@ -1,7 +1,5 @@
 plugins {
     id "com.android.application"
-    // 谷歌官方推荐的用于隐藏地图 KEY 的插件 https://developers.google.com/maps/documentation/places/android-sdk/secrets-gradle-plugin?hl=zh-cn
-    id "com.google.android.libraries.mapsplatform.secrets-gradle-plugin"
 }
 
 // 从 local.properties 读取签名配置，避免密码硬编码入版本控制
@@ -18,18 +16,6 @@ android {
     namespace = 'com.zcshou.gogogo'
 
     signingConfigs {
-        debug {
-            storeFile file(localProperties.getProperty("KEYSTORE_FILE", "..\\keystore\\nav.jks"))
-            storePassword localProperties.getProperty("KEYSTORE_PASSWORD", "")
-            keyAlias localProperties.getProperty("KEY_ALIAS", "")
-            keyPassword localProperties.getProperty("KEY_PASSWORD", "")
-        }
-        release {
-            storeFile file(localProperties.getProperty("KEYSTORE_FILE", "..\\keystore\\nav.jks"))
-            storePassword localProperties.getProperty("KEYSTORE_PASSWORD", "")
-            keyAlias localProperties.getProperty("KEY_ALIAS", "")
-            keyPassword localProperties.getProperty("KEY_PASSWORD", "")
-        }
     }
 
     defaultConfig {
@@ -45,7 +31,7 @@ android {
             //noinspection ChromeOsAbiSupport
             abiFilters "arm64-v8a"
         }
-        signingConfig = signingConfigs.release
+        signingConfig = signingConfigs.debug
     }
 
     buildTypes {
@@ -63,7 +49,7 @@ android {
             // R8 configuration files.
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
 
-            signingConfig = signingConfigs.release
+            signingConfig = signingConfigs.debug
             multiDexEnabled = true
         }
         debug {
