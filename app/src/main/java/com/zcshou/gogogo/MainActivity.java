@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -1563,17 +1564,86 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         String apiKey = prefs.getString("api_key", "");
         if (!apiKey.isEmpty()) return;
 
+        final String packageName = getPackageName();
+        final String sha1 = "94:CB:8F:A3:59:B7:F7:BE:51:31:F6:D3:46:BE:68:AE:BF:A8:15:BF";
+        final String safeCode = sha1 + ";" + packageName;
+
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(60, 40, 60, 20);
+        layout.setPadding(60, 40, 60, 10);
 
+        // 说明文字
         TextView hint = new TextView(this);
-        hint.setText("请先配置百度地图 API Key（前往 lbsyun.baidu.com 注册）\n\n包名: " + getPackageName());
+        hint.setText("前往 lbsyun.baidu.com 创建 Android SDK 应用，\n在安全码中输入以下内容：");
         hint.setTextSize(14);
         layout.addView(hint);
 
+        // 分隔
+        layout.addView(new TextView(this)); // spacing
+
+        // 包名（可点击复制）
+        TextView pkgLabel = new TextView(this);
+        pkgLabel.setText("📦 包名");
+        pkgLabel.setTextSize(13);
+        pkgLabel.setTextColor(0xFF666666);
+        layout.addView(pkgLabel);
+
+        TextView pkgValue = new TextView(this);
+        pkgValue.setText(packageName);
+        pkgValue.setTextSize(16);
+        pkgValue.setTypeface(null, android.graphics.Typeface.BOLD);
+        pkgValue.setTextIsSelectable(true);
+        pkgValue.setPadding(0, 6, 0, 12);
+        pkgValue.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("package", packageName));
+            GoUtils.DisplayToast(this, "包名已复制");
+        });
+        layout.addView(pkgValue);
+
+        // SHA1（可点击复制）
+        TextView shaLabel = new TextView(this);
+        shaLabel.setText("🔑 SHA1 指纹");
+        shaLabel.setTextSize(13);
+        shaLabel.setTextColor(0xFF666666);
+        layout.addView(shaLabel);
+
+        TextView shaValue = new TextView(this);
+        shaValue.setText(sha1);
+        shaValue.setTextSize(16);
+        shaValue.setTypeface(null, android.graphics.Typeface.BOLD);
+        shaValue.setTextIsSelectable(true);
+        shaValue.setPadding(0, 6, 0, 12);
+        shaValue.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("sha1", sha1));
+            GoUtils.DisplayToast(this, "SHA1 已复制");
+        });
+        layout.addView(shaValue);
+
+        // 完整安全码（一键复制）
+        Button copyBtn = new Button(this);
+        copyBtn.setText("复制完整安全码  " + sha1 + ";" + packageName);
+        copyBtn.setTextSize(12);
+        copyBtn.setAllCaps(false);
+        copyBtn.setPadding(16, 10, 16, 10);
+        copyBtn.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("safecode", safeCode));
+            GoUtils.DisplayToast(this, "安全码已复制");
+        });
+        layout.addView(copyBtn);
+
+        // 分隔
+        TextView divider = new TextView(this);
+        divider.setText("─────────────────────\n然后在此输入 API Key：");
+        divider.setTextSize(12);
+        divider.setTextColor(0xFF999999);
+        divider.setPadding(0, 12, 0, 6);
+        layout.addView(divider);
+
         EditText input = new EditText(this);
-        input.setHint("输入百度地图 API Key");
+        input.setHint("粘贴百度地图 API Key");
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         layout.addView(input);
 
