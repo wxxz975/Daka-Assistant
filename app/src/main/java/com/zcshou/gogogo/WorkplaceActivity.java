@@ -112,7 +112,7 @@ public class WorkplaceActivity extends BaseActivity {
                         refreshList();
                         GoUtils.DisplayToast(this, "已删除");
                     })
-                    .setNegativeButton("取消", null)
+                    .setNegativeButton(getResources().getString(R.string.dialog_cancel), null)
                     .show();
             return true;
         });
@@ -132,6 +132,9 @@ public class WorkplaceActivity extends BaseActivity {
         final String[] checkInTime  = {"09:00"};
         final String[] checkOutTime = {"18:00"};
 
+        final double[] bd09Lng = {0};
+        final double[] bd09Lat  = {0};
+
         if (id > 0) {
             try (Cursor c = mDb.query(DataBaseWorkplace.TABLE_NAME, null,
                     DataBaseWorkplace.COLUMN_ID + " = ?",
@@ -140,6 +143,8 @@ public class WorkplaceActivity extends BaseActivity {
                     etName.setText(c.getString(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_NAME)));
                     checkInTime[0]  = c.getString(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_CHECK_IN_TIME));
                     checkOutTime[0] = c.getString(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_CHECK_OUT_TIME));
+                    bd09Lng[0] = c.getDouble(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_BD09_LNG));
+                    bd09Lat[0] = c.getDouble(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_BD09_LAT));
                 }
             } catch (Exception e) {
                 XLog.e("WorkplaceActivity: load record error - " + e.getMessage());
@@ -175,10 +180,10 @@ public class WorkplaceActivity extends BaseActivity {
                         return;
                     }
                     if (id > 0) {
-                        mDbHelper.update(id, name, 0, 0,
+                        mDbHelper.update(id, name, bd09Lng[0], bd09Lat[0],
                                 checkInTime[0], checkOutTime[0], 1);
                     } else {
-                        mDbHelper.insert(name, 0, 0,
+                        mDbHelper.insert(name, bd09Lng[0], bd09Lat[0],
                                 checkInTime[0], checkOutTime[0]);
                     }
                     reschedule();

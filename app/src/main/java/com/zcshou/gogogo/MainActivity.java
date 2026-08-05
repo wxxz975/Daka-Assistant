@@ -13,10 +13,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-import android.view.View;
 import android.database.sqlite.SQLiteDatabase;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -853,12 +849,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         ibFly.setOnClickListener(v -> mMockLocationController.toggle(mMarkLatLngMap, v));
         try {
             mGeoCoder = GeoCoder.newInstance();
-        } catch (Exception e) {
-            XLog.e(Obs.tag(), e);
-
-            mGeoCoder = null;
-        }
-        mGeoCoder.setOnGetGeoCodeResultListener(new OnGetGeoCoderResultListener() {
+            mGeoCoder.setOnGetGeoCodeResultListener(new OnGetGeoCoderResultListener() {
             @Override
             public void onGetGeoCodeResult(GeoCodeResult geoCodeResult) {
                 XLog.i(geoCodeResult.getLocation());
@@ -878,6 +869,10 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                 }
             }
         });
+        } catch (Exception e) {
+            XLog.e(Obs.tag(), e);
+            mGeoCoder = null;
+        }
 
         mSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);// 获取传感器管理服务
         if (mSensorManager != null) {
@@ -1016,7 +1011,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         inputPosBtn.setOnClickListener(v -> {
             AlertDialog dialog;
             AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-            builder.setTitle("请输入经度和纬度");
+            builder.setTitle(getResources().getString(R.string.dialog_input_coordinate_title));
             View view = LayoutInflater.from(MainActivity.this).inflate(R.layout.location_input, null);
             builder.setView(view);
             dialog = builder.show();
@@ -1330,9 +1325,9 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         });
         mSearchHistoryList.setOnItemLongClickListener((parent, view, position, id) -> {
             new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("警告")//这里是表头的内容
-                    .setMessage("确定要删除该项搜索记录吗?")//这里是中间显示的具体信息
-                    .setPositiveButton("确定",(dialog, which) -> {
+                    .setTitle(getResources().getString(R.string.dialog_warning))
+                    .setMessage(getResources().getString(R.string.dialog_delete_search_record))
+                    .setPositiveButton(getResources().getString(R.string.dialog_confirm),(dialog, which) -> {
                         String searchKey = ((TextView) view.findViewById(R.id.search_key)).getText().toString();
 
                         try {
@@ -1361,7 +1356,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                             GoUtils.DisplayToast(MainActivity.this,getResources().getString(R.string.history_delete_error));
                         }
                     })
-                    .setNegativeButton("取消",
+                    .setNegativeButton(getResources().getString(R.string.dialog_cancel),
                             (dialog, which) -> {
                             })
                     .show();

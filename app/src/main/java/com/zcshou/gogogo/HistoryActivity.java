@@ -102,16 +102,16 @@ public class HistoryActivity extends BaseActivity {
             return true;
         } else if (id ==  R.id.action_delete) {
             new AlertDialog.Builder(HistoryActivity.this)
-                    .setTitle("警告")//这里是表头的内容
-                    .setMessage("确定要删除全部历史记录吗?")//这里是中间显示的具体信息
-                    .setPositiveButton("确定",
+                    .setTitle(getResources().getString(R.string.dialog_warning))
+                    .setMessage(getResources().getString(R.string.dialog_delete_all_history))
+                    .setPositiveButton(getResources().getString(R.string.dialog_confirm),
                             (dialog, which) -> {
                                 if (deleteRecord(-1)) {
                                     GoUtils.DisplayToast(this, getResources().getString(R.string.history_delete_ok));
                                     updateRecordList();
                                 }
                             })
-                    .setNegativeButton("取消",
+                    .setNegativeButton(getResources().getString(R.string.dialog_cancel),
                             (dialog, which) -> {
                             })
                     .show();
@@ -147,7 +147,7 @@ public class HistoryActivity extends BaseActivity {
                 String Location = cursor.getString(1);
                 String Longitude = cursor.getString(2);
                 String Latitude = cursor.getString(3);
-                long TimeStamp = cursor.getInt(4);
+                long TimeStamp = cursor.getLong(4);
                 String BD09Longitude = cursor.getString(5);
                 String BD09Latitude = cursor.getString(6);
                 Log.d("TB", ID + "\t" + Location + "\t" + Longitude + "\t" + Latitude + "\t" + TimeStamp + "\t" + BD09Longitude + "\t" + BD09Latitude);
@@ -269,9 +269,9 @@ public class HistoryActivity extends BaseActivity {
 
     private void showDeleteDialog(String locID) {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("警告");
+        builder.setTitle(getResources().getString(R.string.dialog_warning));
         builder.setMessage("确定要删除该项历史记录吗?");
-        builder.setPositiveButton("确定", (dialog, whichButton) -> {
+        builder.setPositiveButton(getResources().getString(R.string.dialog_confirm), (dialog, whichButton) -> {
             boolean deleteRet = deleteRecord(Integer.parseInt(locID));
             if (deleteRet) {
                 GoUtils.DisplayToast(HistoryActivity.this, getResources().getString(R.string.history_delete_ok));
@@ -296,7 +296,7 @@ public class HistoryActivity extends BaseActivity {
             DataBaseHistoryLocation.updateHistoryLocation(mHistoryLocationDB, locID, userInput);
             updateRecordList();
         });
-        builder.setNegativeButton("取消", null);
+        builder.setNegativeButton(getResources().getString(R.string.dialog_cancel), null);
 
         builder.show();
     }

@@ -137,4 +137,13 @@
     <string name="update_ignore">忽略一次</string>
     <string name="update_time">更新时间：</string>
     <string name="update_commit">提交信息：</string>
+
+    <!-- 通用对话框 -->
+    <string name="dialog_warning">警告</string>
+    <string name="dialog_confirm">确定</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="dialog_delete_all_history">确定要删除全部历史记录吗?</string>
+    <string name="dialog_delete_search_record">确定要删除该项搜索记录吗?</string>
+    <string name="dialog_input_coordinate_title">请输入经度和纬度</string>
+    <string name="dialog_select_location_first">请先点击地图位置或者搜索位置</string>
 </resources>

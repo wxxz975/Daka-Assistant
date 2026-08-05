@@ -107,7 +107,7 @@ public class MockLocationController {
             if (mServiceBinder != null) {
                 mServiceBinder.setPosition(wgs[0], wgs[1], alt);
             }
-            Snackbar.make(anchorView, "已传送到新位置", Snackbar.LENGTH_LONG).show();
+            Snackbar.make(anchorView, Obs.posUpdated(), Snackbar.LENGTH_LONG).show();
             if (mCallback != null) mCallback.onPositionUpdated();
             if (GoUtils.isWifiEnabled(mActivity)) GoUtils.showDisableWifiDialog(mActivity);
         }
@@ -121,7 +121,7 @@ public class MockLocationController {
             return;
         }
         if (targetBd09 == null) {
-            Snackbar.make(anchorView, "请先点击地图位置或者搜索位置", Snackbar.LENGTH_LONG).show();
+            Snackbar.make(anchorView, mActivity.getString(R.string.dialog_select_location_first), Snackbar.LENGTH_LONG).show();
             return;
         }
         start(targetBd09);

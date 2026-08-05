@@ -53,6 +53,7 @@ public class LocationRepository {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
+            if (db != null) db.close();
         }
         return records;
     }
@@ -70,6 +71,8 @@ public class LocationRepository {
             DataBaseHistoryLocation.saveHistoryLocation(db, cv);
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
+        } finally {
+            if (db != null) db.close();
         }
     }
 
@@ -85,6 +88,8 @@ public class LocationRepository {
             DataBaseHistoryLocation.updateHistoryLocation(db, String.valueOf(id), newName);
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
+        } finally {
+            if (db != null) db.close();
         }
     }
 
@@ -104,6 +109,8 @@ public class LocationRepository {
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
             return false;
+        } finally {
+            if (db != null) db.close();
         }
     }
 
@@ -119,6 +126,8 @@ public class LocationRepository {
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
             return false;
+        } finally {
+            if (db != null) db.close();
         }
     }
 
@@ -135,6 +144,8 @@ public class LocationRepository {
                     new String[]{String.valueOf(cutoff)});
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
+        } finally {
+            if (db != null) db.close();
         }
     }
 

@@ -77,6 +77,7 @@ public class WorkplaceReminderManager {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
+            if (db != null) db.close();
         }
     }
 
@@ -88,7 +89,7 @@ public class WorkplaceReminderManager {
         Cursor cursor = null;
         try {
             db     = mDbHelper.getReadableDatabase();
-            cursor = mDbHelper.queryAll(db);
+            cursor = mDbHelper.queryEnabled(db);
             while (cursor.moveToNext()) {
                 long id = cursor.getLong(cursor.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_ID));
                 cancelForWorkplace(id);
@@ -97,6 +98,7 @@ public class WorkplaceReminderManager {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
+            if (db != null) db.close();
         }
     }
 
