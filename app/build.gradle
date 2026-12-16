@@ -9,10 +9,15 @@ if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localProperties.load(it) }
 }
 
+def keystorePath = localProperties.getProperty("KEYSTORE_FILE", "").trim()
+def releaseKeystore = keystorePath.isEmpty() ? null : rootProject.file(keystorePath)
+def hasReleaseSigning = releaseKeystore != null && releaseKeystore.exists()
+if (!hasReleaseSigning) {
+    logger.warn("Release keystore not configured (local.properties KEYSTORE_FILE); release build will fall back to debug signing.")
+}
+
 android {
-    ndkVersion = '26.2.11394342'
-    compileSdk = 32
-    buildToolsVersion = '36.0.0'
+    compileSdk = 35
     namespace = 'com.zcshou.gogogo'
 
     signingConfigs {
@@ -22,15 +27,22 @@ android {
             keyAlias "androiddebugkey"
             keyPassword "android"
         }
+        if (hasReleaseSigning) {
+            release {
+                storeFile releaseKeystore
+                storePassword localProperties.getProperty("KEYSTORE_PASSWORD", "")
+                keyAlias localProperties.getProperty("KEY_ALIAS", "")
+                keyPassword localProperties.getProperty("KEY_PASSWORD", "")
+            }
+        }
     }
 
     defaultConfig {
             applicationId "com.daka.assistant"
             minSdkVersion 27
-        //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 32
-        versionCode 100
-                versionName '1.0.0'
+        targetSdkVersion 34
+        versionCode 110
+        versionName '1.1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += ['zh', 'zh-rCN', 'en', 'en-rUS']
         ndk {
@@ -55,7 +67,7 @@ android {
             // R8 configuration files.
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
 
-            signingConfig = signingConfigs.debug
+            signingConfig = hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
             multiDexEnabled = true
         }
         debug {
