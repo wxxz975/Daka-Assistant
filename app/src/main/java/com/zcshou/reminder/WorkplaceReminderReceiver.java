@@ -14,15 +14,14 @@ import com.zcshou.gogogo.MainActivity;
 import com.zcshou.gogogo.R;
 
 /**
- * 接收每日定时签到提醒，并发出系统通知。
+ * 接收定时签到提醒/通用日程提醒，并发出系统通知。
  *
  * 通知点击后跳转到 MainActivity，方便用户查看位置信息。
  * 不包含任何自动签到逻辑。
  */
 public class WorkplaceReminderReceiver extends BroadcastReceiver {
 
-    private static final int NOTIF_ID_IN  = 2001;
-    private static final int NOTIF_ID_OUT = 2002;
+    private static final int DEFAULT_NOTIF_ID = 2000;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -44,26 +43,28 @@ public class WorkplaceReminderReceiver extends BroadcastReceiver {
 
         Notification notification = new NotificationCompat.Builder(
                 context, WorkplaceReminderManager.CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_position)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(message))
                 .setContentIntent(contentIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setVibrate(new long[]{0, 300, 200, 300})
                 .build();
 
         NotificationManager nm = (NotificationManager)
                 context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
-            int notifId = "in".equals(type) ? NOTIF_ID_IN : NOTIF_ID_OUT;
+            int notifId = intent.getIntExtra(
+                    WorkplaceReminderManager.EXTRA_NOTIF_ID, DEFAULT_NOTIF_ID);
             nm.notify(notifId, notification);
             XLog.d("WorkplaceReminderReceiver: notification sent - " + title);
         }
 
-        // 仅地点签到提醒需要重排下次；通用日程提醒不需要
-        if (!"schedule".equals(type)) {
+        // 地点签到提醒：重排所有地点的下一次；通用日程提醒：重排所有选中星期的下一次
+        if (ScheduleReminderManager.TYPE_SCHEDULE.equals(type)) {
+            ScheduleReminderManager.scheduleAll(context);
+        } else {
             new WorkplaceReminderManager(context).scheduleAll();
         }
     }

@@ -3,7 +3,6 @@ package com.zcshou.service;
 import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
-import com.zcshou.utils.Obs;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
@@ -11,6 +10,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.location.Criteria;
 import android.location.Location;
 import android.location.LocationManager;
@@ -27,34 +27,47 @@ import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
+import androidx.preference.PreferenceManager;
 
 import com.elvishew.xlog.XLog;
 import com.zcshou.gogogo.MainActivity;
 import com.zcshou.gogogo.R;
 import com.zcshou.joystick.JoyStick;
-import com.zcshou.utils.GoUtils;
+import com.zcshou.utils.Obs;
 
 public class ServiceGo extends Service {
-    // 默认坐标（济南），volatile 保证 HandlerThread / Binder 回调 / 摇杆回调 三方读写的可见性
-        private volatile double mCurLat = 36.667662;
-        private volatile double mCurLng = 117.027707;
-        private volatile double mCurAlt = 55.0D;
-        private volatile float mCurBea = 0.0F;
-        private volatile double mSpeed = 1.2;        /* 默认的速度，单位 m/s */
-        private static final int HANDLER_MSG_ID = 0;
-        // 使用通用线程名，避免暴露"ServiceGo"特征
-        private static final String SERVICE_GO_HANDLER_NAME = Obs.worker();
+    /** 服务是否在运行（供 Activity 重建后同步按钮状态） */
+    public static final String PREF_RUNNING = "mock_service_running";
+    private static final String PREF_LNG = "mock_last_lng";
+    private static final String PREF_LAT = "mock_last_lat";
+    private static final String PREF_ALT = "mock_last_alt";
+
+    // 首次启动默认坐标（济南），之后始终从持久化恢复，避免进程重建后静默回到错误位置
+    private static final double DEFAULT_LAT = 36.667662;
+    private static final double DEFAULT_LNG = 117.027707;
+    private static final double DEFAULT_ALT = 55.0D;
+
+    private volatile double mCurLat = DEFAULT_LAT;
+    private volatile double mCurLng = DEFAULT_LNG;
+    private volatile double mCurAlt = DEFAULT_ALT;
+    private volatile float mCurBea = 0.0F;
+    private volatile double mSpeed = 1.2;        /* 默认的速度，单位 m/s */
+    private static final int HANDLER_MSG_ID = 0;
+    private static final int INJECT_INTERVAL_MS = 100;
+    // 使用通用线程名，避免暴露"ServiceGo"特征
+    private static final String SERVICE_GO_HANDLER_NAME = Obs.worker();
     private LocationManager mLocManager;
     private HandlerThread mLocHandlerThread;
     private Handler mLocHandler;
     private volatile boolean isStop = false;
+    private SharedPreferences mPreferences;
     // 通知栏消息
     private static final int SERVICE_GO_NOTE_ID = 1;
-        // 通用化的action/channel名，避免暴露"JoyStick"/"ServiceGo"特征
-        private static final String SERVICE_GO_NOTE_ACTION_JOYSTICK_SHOW = Obs.overlayShow();
-        private static final String SERVICE_GO_NOTE_ACTION_JOYSTICK_HIDE = Obs.overlayHide();
-        private static final String SERVICE_GO_NOTE_CHANNEL_ID = "NAV_HELPER_CHAN";
-        private static final String SERVICE_GO_NOTE_CHANNEL_NAME = "NAV_HELPER_CHAN";
+    // 通用化的action/channel名，避免暴露"JoyStick"/"ServiceGo"特征
+    private static final String SERVICE_GO_NOTE_ACTION_JOYSTICK_SHOW = Obs.overlayShow();
+    private static final String SERVICE_GO_NOTE_ACTION_JOYSTICK_HIDE = Obs.overlayHide();
+    private static final String SERVICE_GO_NOTE_CHANNEL_ID = "NAV_HELPER_CHAN";
+    private static final String SERVICE_GO_NOTE_CHANNEL_NAME = "NAV_HELPER_CHAN";
     private NoteActionReceiver mActReceiver;
     // 摇杆相关
     private JoyStick mJoyStick;
@@ -70,32 +83,51 @@ public class ServiceGo extends Service {
     public void onCreate() {
         super.onCreate();
 
+        mPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        restoreLastPosition();
+
         try {
-        mLocManager = (LocationManager) this.getSystemService(Context.LOCATION_SERVICE);
-
-        removeTestProviderNetwork();
-        addTestProviderNetwork();
-
-        removeTestProviderGPS();
-        addTestProviderGPS();
-
-        initGoLocation();
-
-        initNotification();
-
-        initJoyStick();
+            mLocManager = (LocationManager) this.getSystemService(Context.LOCATION_SERVICE);
+            removeTestProviderNetwork();
+            addTestProviderNetwork();
+            removeTestProviderGPS();
+            addTestProviderGPS();
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
         }
+
+        try {
+            initNotification();
+        } catch (Exception e) {
+            XLog.e(Obs.tag(), e);
+        }
+
+        try {
+            initJoyStick();
+        } catch (Exception e) {
+            XLog.e(Obs.tag(), e);
+            mJoyStick = null;
+        }
+
+        try {
+            initGoLocation();
+        } catch (Exception e) {
+            XLog.e(Obs.tag(), e);
+        }
+
+        mPreferences.edit().putBoolean(PREF_RUNNING, true).apply();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        // START_STICKY 重启时 intent 为 null，此时保持上次坐标继续注入
+        // START_STICKY 重启时 intent 为 null，使用持久化的上次坐标继续注入
         if (intent != null) {
             mCurLng = intent.getDoubleExtra(MainActivity.LNG_MSG_ID, mCurLng);
             mCurLat = intent.getDoubleExtra(MainActivity.LAT_MSG_ID, mCurLat);
             mCurAlt = intent.getDoubleExtra(MainActivity.ALT_MSG_ID, mCurAlt);
+            persistPosition();
+        }
+        if (mJoyStick != null) {
             mJoyStick.setCurrentPosition(mCurLng, mCurLat, mCurAlt);
         }
         return START_STICKY;
@@ -104,10 +136,19 @@ public class ServiceGo extends Service {
     @Override
     public void onDestroy() {
         isStop = true;
+        if (mPreferences != null) {
+            mPreferences.edit().putBoolean(PREF_RUNNING, false).apply();
+        }
         if (mLocHandler != null) mLocHandler.removeMessages(HANDLER_MSG_ID);
         if (mLocHandlerThread != null) mLocHandlerThread.quit();
 
-        if (mJoyStick != null) mJoyStick.destroy();
+        if (mJoyStick != null) {
+            try {
+                mJoyStick.destroy();
+            } catch (Exception e) {
+                XLog.e(Obs.tag(), e);
+            }
+        }
 
         removeTestProviderNetwork();
         removeTestProviderGPS();
@@ -118,12 +159,41 @@ public class ServiceGo extends Service {
         super.onDestroy();
     }
 
+    private void restoreLastPosition() {
+        if (mPreferences == null) return;
+        if (mPreferences.contains(PREF_LNG)) {
+            mCurLng = Double.longBitsToDouble(mPreferences.getLong(
+                    PREF_LNG, Double.doubleToRawLongBits(mCurLng)));
+        }
+        if (mPreferences.contains(PREF_LAT)) {
+            mCurLat = Double.longBitsToDouble(mPreferences.getLong(
+                    PREF_LAT, Double.doubleToRawLongBits(mCurLat)));
+        }
+        if (mPreferences.contains(PREF_ALT)) {
+            mCurAlt = Double.longBitsToDouble(mPreferences.getLong(
+                    PREF_ALT, Double.doubleToRawLongBits(mCurAlt)));
+        }
+    }
+
+    private void persistPosition() {
+        if (mPreferences == null) return;
+        mPreferences.edit()
+                .putLong(PREF_LNG, Double.doubleToRawLongBits(mCurLng))
+                .putLong(PREF_LAT, Double.doubleToRawLongBits(mCurLat))
+                .putLong(PREF_ALT, Double.doubleToRawLongBits(mCurAlt))
+                .apply();
+    }
+
     private void initNotification() {
         mActReceiver = new NoteActionReceiver();
         IntentFilter filter = new IntentFilter();
         filter.addAction(SERVICE_GO_NOTE_ACTION_JOYSTICK_SHOW);
         filter.addAction(SERVICE_GO_NOTE_ACTION_JOYSTICK_HIDE);
-        registerReceiver(mActReceiver, filter);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(mActReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(mActReceiver, filter);
+        }
 
         NotificationChannel mChannel = new NotificationChannel(SERVICE_GO_NOTE_CHANNEL_ID, SERVICE_GO_NOTE_CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT);
         NotificationManager notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -147,7 +217,7 @@ public class ServiceGo extends Service {
                 .setContentIntent(clickPI)
                 .addAction(new NotificationCompat.Action(null, getResources().getString(R.string.note_show), showPendingPI))
                 .addAction(new NotificationCompat.Action(null, getResources().getString(R.string.note_hide), hidePendingPI))
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_position)
                 .build();
 
         startForeground(SERVICE_GO_NOTE_ID, notification);
@@ -160,12 +230,12 @@ public class ServiceGo extends Service {
             public void onMoveInfo(double speed, double disLng, double disLat, double angle) {
                 mSpeed = speed;
                 // 根据当前的经纬度和距离，计算下一个经纬度
-                // Latitude: 1 deg = 110.574 km // 纬度的每度的距离大约为 110.574km
-                // Longitude: 1 deg = 111.320*cos(latitude) km  // 经度的每度的距离从0km到111km不等
-                // 具体见：http://wp.mlab.tw/?p=2200
+                // Latitude: 1 deg = 110.574 km
+                // Longitude: 1 deg = 111.320*cos(latitude) km
                 mCurLng += disLng / (111.320 * Math.cos(Math.abs(mCurLat) * Math.PI / 180));
                 mCurLat += disLat / 110.574;
                 mCurBea = (float) angle;
+                persistPosition();
             }
 
             @Override
@@ -173,6 +243,7 @@ public class ServiceGo extends Service {
                 mCurLng = lng;
                 mCurLat = lat;
                 mCurAlt = alt;
+                persistPosition();
             }
         });
         mJoyStick.show();
@@ -185,22 +256,15 @@ public class ServiceGo extends Service {
         mLocHandlerThread.start();
         // Handler 对象与 HandlerThread 的 Looper 对象的绑定
         mLocHandler = new Handler(mLocHandlerThread.getLooper()) {
-            // 这里的Handler对象可以看作是绑定在HandlerThread子线程中，所以handlerMessage里的操作是在子线程中运行的
             @Override
             public void handleMessage(@NonNull Message msg) {
-                try {
-                    Thread.sleep(100);
-
-                    if (!isStop) {
-                        setLocationNetwork();
-                        setLocationGPS();
-
-                        sendEmptyMessage(HANDLER_MSG_ID);
-                    }
-                } catch (InterruptedException e) {
-                    XLog.e(Obs.tag());
-                    Thread.currentThread().interrupt();
+                if (isStop) {
+                    return;
                 }
+                setLocationNetwork();
+                setLocationGPS();
+                // 不阻塞 HandlerThread，用延时消息代替 Thread.sleep
+                sendEmptyMessageDelayed(HANDLER_MSG_ID, INJECT_INTERVAL_MS);
             }
         };
 
@@ -209,10 +273,11 @@ public class ServiceGo extends Service {
 
     private void removeTestProviderGPS() {
         try {
-            if (mLocManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                mLocManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false);
-                mLocManager.removeTestProvider(LocationManager.GPS_PROVIDER);
-            }
+            mLocManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false);
+        } catch (Exception ignored) {
+        }
+        try {
+            mLocManager.removeTestProvider(LocationManager.GPS_PROVIDER);
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }
@@ -230,9 +295,7 @@ public class ServiceGo extends Service {
                 mLocManager.addTestProvider(LocationManager.GPS_PROVIDER, false, true, false,
                         false, true, true, true, Criteria.POWER_HIGH, Criteria.ACCURACY_FINE);
             }
-            if (!mLocManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                mLocManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true);
-            }
+            mLocManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true);
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }
@@ -242,7 +305,7 @@ public class ServiceGo extends Service {
         try {
             // 尽可能模拟真实的 GPS 数据
             Location loc = new Location(LocationManager.GPS_PROVIDER);
-            loc.setAccuracy(Criteria.ACCURACY_FINE);    // 设定此位置的估计水平精度，以米为单位。
+            loc.setAccuracy(5.0f);                         // 水平精度（米）
             loc.setAltitude(mCurAlt);                     // 设置高度，在 WGS 84 参考坐标系中的米
             loc.setBearing(mCurBea);                       // 方向（度）
             loc.setLatitude(mCurLat);                   // 纬度（度）
@@ -250,10 +313,10 @@ public class ServiceGo extends Service {
             loc.setTime(System.currentTimeMillis());    // 本地时间
             loc.setSpeed((float) mSpeed);
             loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
-                        Bundle bundle = new Bundle();
-                        // 卫星数量使用随机值(4~12)，避免固定7被检测
-                        bundle.putInt("satellites", 4 + (int)(Math.random() * 9));
-                        loc.setExtras(bundle);
+            Bundle bundle = new Bundle();
+            // 卫星数量使用随机值(4~12)，避免固定7被检测
+            bundle.putInt("satellites", 4 + (int)(Math.random() * 9));
+            loc.setExtras(bundle);
 
             mLocManager.setTestProviderLocation(LocationManager.GPS_PROVIDER, loc);
         } catch (Exception e) {
@@ -263,10 +326,11 @@ public class ServiceGo extends Service {
 
     private void removeTestProviderNetwork() {
         try {
-            if (mLocManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                mLocManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, false);
-                mLocManager.removeTestProvider(LocationManager.NETWORK_PROVIDER);
-            }
+            mLocManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, false);
+        } catch (Exception ignored) {
+        }
+        try {
+            mLocManager.removeTestProvider(LocationManager.NETWORK_PROVIDER);
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }
@@ -286,10 +350,8 @@ public class ServiceGo extends Service {
                         true, true, true, true,
                         true, Criteria.POWER_LOW, Criteria.ACCURACY_COARSE);
             }
-            if (!mLocManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                mLocManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true);
-            }
-        } catch (SecurityException e) {
+            mLocManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true);
+        } catch (Exception e) {
             XLog.e(Obs.tag());
         }
     }
@@ -298,20 +360,20 @@ public class ServiceGo extends Service {
         try {
             // 尽可能模拟真实的 NETWORK 数据
             Location loc = new Location(LocationManager.NETWORK_PROVIDER);
-            loc.setAccuracy(Criteria.ACCURACY_COARSE);  // 设定此位置的估计水平精度，以米为单位。
+            loc.setAccuracy(35.0f);                         // 水平精度（米）
             loc.setAltitude(mCurAlt);                     // 设置高度，在 WGS 84 参考坐标系中的米
             loc.setBearing(mCurBea);                       // 方向（度）
             loc.setLatitude(mCurLat);                   // 纬度（度）
             loc.setLongitude(mCurLng);                  // 经度（度）
             loc.setTime(System.currentTimeMillis());    // 本地时间
             loc.setSpeed((float) mSpeed);
-                        loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
-                        // Network定位不含satellites字段，但添加合理的时间戳等extras
-                        Bundle bundle = new Bundle();
-                        bundle.putInt("networkType", 1); // LTE
-                        loc.setExtras(bundle);
+            loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+            // Network定位不含satellites字段，但添加合理的时间戳等extras
+            Bundle bundle = new Bundle();
+            bundle.putInt("networkType", 1); // LTE
+            loc.setExtras(bundle);
 
-                        mLocManager.setTestProviderLocation(LocationManager.NETWORK_PROVIDER, loc);
+            mLocManager.setTestProviderLocation(LocationManager.NETWORK_PROVIDER, loc);
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }
@@ -321,7 +383,7 @@ public class ServiceGo extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (action != null) {
+            if (action != null && mJoyStick != null) {
                 if (action.equals(SERVICE_GO_NOTE_ACTION_JOYSTICK_SHOW)) {
                     mJoyStick.show();
                 }
@@ -335,14 +397,22 @@ public class ServiceGo extends Service {
 
     public class ServiceGoBinder extends Binder {
         public void setPosition(double lng, double lat, double alt) {
-            mLocHandler.removeMessages(HANDLER_MSG_ID);
-            mCurLng = lng;
-            mCurLat = lat;
-            mCurAlt = alt;
-            mLocHandler.sendEmptyMessage(HANDLER_MSG_ID);
-            mJoyStick.setCurrentPosition(mCurLng, mCurLat, mCurAlt);
+            if (mLocHandler != null) {
+                mLocHandler.removeMessages(HANDLER_MSG_ID);
+                mCurLng = lng;
+                mCurLat = lat;
+                mCurAlt = alt;
+                persistPosition();
+                mLocHandler.sendEmptyMessage(HANDLER_MSG_ID);
+            } else {
+                mCurLng = lng;
+                mCurLat = lat;
+                mCurAlt = alt;
+                persistPosition();
+            }
+            if (mJoyStick != null) {
+                mJoyStick.setCurrentPosition(mCurLng, mCurLat, mCurAlt);
+            }
         }
     }
 }
-
-

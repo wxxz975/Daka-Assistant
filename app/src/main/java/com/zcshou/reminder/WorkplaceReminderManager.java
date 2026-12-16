@@ -8,12 +8,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.os.Build;
 
 import com.elvishew.xlog.XLog;
 import com.zcshou.utils.Obs;
 import com.zcshou.database.DataBaseWorkplace;
-import com.zcshou.utils.Obs;
 
 import java.util.Calendar;
 
@@ -35,7 +33,8 @@ public class WorkplaceReminderManager {
     /** Intent extra keys */
     public static final String EXTRA_TITLE   = "reminder_title";
     public static final String EXTRA_MESSAGE = "reminder_message";
-    public static final String EXTRA_TYPE    = "reminder_type";   // "in" | "out"
+    public static final String EXTRA_TYPE    = "reminder_type";   // "in" | "out" | "schedule"
+    public static final String EXTRA_NOTIF_ID = "reminder_notif_id";
 
     private static final int BASE_REQUEST_CODE_IN  = 10000;
     private static final int BASE_REQUEST_CODE_OUT = 20000;
@@ -77,7 +76,6 @@ public class WorkplaceReminderManager {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
-            if (db != null) db.close();
         }
     }
 
@@ -89,7 +87,8 @@ public class WorkplaceReminderManager {
         Cursor cursor = null;
         try {
             db     = mDbHelper.getReadableDatabase();
-            cursor = mDbHelper.queryEnabled(db);
+            // 包含已禁用地点，避免禁用后旧闹钟残留
+            cursor = mDbHelper.queryAll(db);
             while (cursor.moveToNext()) {
                 long id = cursor.getLong(cursor.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_ID));
                 cancelForWorkplace(id);
@@ -98,7 +97,23 @@ public class WorkplaceReminderManager {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
-            if (db != null) db.close();
+        }
+    }
+
+    /** 取消某个地点的上班/下班两个闹钟（删除地点前调用，因为删除后查询不到该 id）。 */
+    public void cancelForWorkplace(long workplaceId) {
+        for (String type : new String[]{"in", "out"}) {
+            Intent intent = new Intent(mContext, WorkplaceReminderReceiver.class);
+            int requestCode = "in".equals(type)
+                    ? (int)(BASE_REQUEST_CODE_IN  + workplaceId)
+                    : (int)(BASE_REQUEST_CODE_OUT + workplaceId);
+            PendingIntent pi = PendingIntent.getBroadcast(
+                    mContext, requestCode, intent,
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (pi != null) {
+                if (mAlarmManager != null) mAlarmManager.cancel(pi);
+                pi.cancel();
+            }
         }
     }
 
@@ -131,6 +146,8 @@ public class WorkplaceReminderManager {
         intent.putExtra(EXTRA_TITLE,   title);
         intent.putExtra(EXTRA_MESSAGE, message);
         intent.putExtra(EXTRA_TYPE,    type);
+        // 每个地点/类型的通知 id 独立，避免多条提醒互相覆盖
+        intent.putExtra(EXTRA_NOTIF_ID, 2000 + (int) (workplaceId * 2) + ("in".equals(type) ? 0 : 1));
 
         int requestCode = "in".equals(type)
                 ? (int)(BASE_REQUEST_CODE_IN  + workplaceId)
@@ -141,32 +158,10 @@ public class WorkplaceReminderManager {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                mAlarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
-            } else {
-                mAlarmManager.setExact(
-                        AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
-            }
+            AlarmScheduler.setAlarm(mAlarmManager, cal.getTimeInMillis(), pi);
             XLog.d(Obs.tag());
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
-        }
-    }
-
-    private void cancelForWorkplace(long workplaceId) {
-        for (String type : new String[]{"in", "out"}) {
-            Intent intent = new Intent(mContext, WorkplaceReminderReceiver.class);
-            int requestCode = "in".equals(type)
-                    ? (int)(BASE_REQUEST_CODE_IN  + workplaceId)
-                    : (int)(BASE_REQUEST_CODE_OUT + workplaceId);
-            PendingIntent pi = PendingIntent.getBroadcast(
-                    mContext, requestCode, intent,
-                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
-            if (pi != null) {
-                mAlarmManager.cancel(pi);
-                pi.cancel();
-            }
         }
     }
 

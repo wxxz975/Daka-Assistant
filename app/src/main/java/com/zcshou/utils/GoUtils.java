@@ -93,19 +93,13 @@ public class GoUtils {
     @SuppressLint("wrongconstant")
     public static boolean isAllowMockLocation(Context context) {
         boolean canMockPosition = false;
-        int index;
 
         try {
             LocationManager locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);//获得LocationManager引用
+            if (locationManager == null) return false;
 
             List<String> list = locationManager.getAllProviders();
-            for (index = 0; index < list.size(); index++) {
-                if (list.get(index).equals(LocationManager.GPS_PROVIDER)) {
-                    break;
-                }
-            }
-
-            if (index < list.size()) {
+            if (list != null && list.contains(LocationManager.GPS_PROVIDER)) {
                 // 注意，由于 android api 问题，下面的参数会提示错误(以下参数是通过相关API获取的真实GPS参数，不是随便写的)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     locationManager.addTestProvider(LocationManager.GPS_PROVIDER, false, true, false,
@@ -116,15 +110,18 @@ public class GoUtils {
                 }
                 canMockPosition = true;
             }
+        } catch (Exception e) {
+            canMockPosition = false;
+        }
 
-            // 位置辅助可用
-            if (canMockPosition) {
-                // remove test provider
+        // 无论检测成功与否都清理测试 Provider，避免残留导致下次 addTestProvider 抛异常
+        try {
+            LocationManager locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (locationManager != null) {
                 locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false);
                 locationManager.removeTestProvider(LocationManager.GPS_PROVIDER);
             }
-        } catch (SecurityException e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
         }
 
         return canMockPosition;

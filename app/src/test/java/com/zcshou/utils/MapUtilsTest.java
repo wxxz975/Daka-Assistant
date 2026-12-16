@@ -3,6 +3,7 @@ package com.zcshou.utils;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * MapUtils 坐标转换单元测试。
@@ -38,9 +39,9 @@ public class MapUtilsTest {
     public void bd09togcj02_isReasonable() {
         double[] bd09  = MapUtils.wgs2bd09(WGS84_LNG, WGS84_LAT);
         double[] gcj02 = MapUtils.bd09togcj02(bd09[0], bd09[1]);
-        // GCJ02 与 BD09 的偏差固定在约 0.0065 纬度 / 0.006 纬度左右
-        assertEquals("GCJ02 经度应小于 BD09", true, gcj02[0] < bd09[0]);
-        assertEquals("GCJ02 纬度应小于 BD09", true, gcj02[1] < bd09[1]);
+        // GCJ02 与 BD09 的偏差固定在约 0.0065 经度 / 0.006 纬度左右
+        assertTrue("GCJ02 经度应小于 BD09", gcj02[0] < bd09[0]);
+        assertTrue("GCJ02 纬度应小于 BD09", gcj02[1] < bd09[1]);
     }
 
     @Test

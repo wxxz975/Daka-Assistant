@@ -1,8 +1,10 @@
 package com.zcshou.gogogo;
 
 import android.app.Application;
+import android.content.Context;
 import android.content.SharedPreferences;
-import android.widget.Toast;
+
+import androidx.preference.PreferenceManager;
 
 import com.baidu.location.LocationClient;
 import com.baidu.mapapi.CoordType;
@@ -19,13 +21,18 @@ import com.elvishew.xlog.printer.file.backup.NeverBackupStrategy;
 import com.elvishew.xlog.printer.file.clean.FileLastModifiedCleanStrategy;
 import com.elvishew.xlog.printer.file.naming.ChangelessFileNameGenerator;
 
-import com.zcshou.utils.GoUtils;
-
 import java.io.File;
 
 public class GoApplication extends Application {
     public static final String APP_NAME = Obs.tag();
     public static final String LOG_FILE_NAME = Obs.logFile();
+
+    /** 百度地图 API Key 唯一存储位置 */
+    public static final String PREFS_BAIDU = "baidu_map_prefs";
+    public static final String KEY_BAIDU_API = "api_key";
+    /** 设置页"关闭日志"开关 */
+    public static final String KEY_LOG_OFF = "setting_log_off";
+
     private static final long MAX_TIME = 1000 * 60 * 60 * 24 * 3; // 3 days
     private static boolean sBaiduSdkReady = false;
 
@@ -33,38 +40,85 @@ public class GoApplication extends Application {
         return sBaiduSdkReady;
     }
 
+    public static String getBaiduApiKey(Context context) {
+        SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS_BAIDU, Context.MODE_PRIVATE);
+        return prefs.getString(KEY_BAIDU_API, "");
+    }
+
+    /**
+     * 初始化百度地图 SDK。
+     * 应用启动时 Key 为空会跳过真正初始化；用户首次在弹窗保存 Key 后再调用本方法完成初始化，
+     * 避免仅 recreate Activity 而不重新初始化 SDK 的问题。
+     */
+    public static synchronized boolean initBaiduSdk(Context context) {
+        if (sBaiduSdkReady) {
+            return true;
+        }
+        String apiKey = getBaiduApiKey(context);
+        if (apiKey.isEmpty()) {
+            return false;
+        }
+        try {
+            Context app = context.getApplicationContext();
+            // 百度地图 7.5 开始，要求必须同意隐私政策，默认为false
+            SDKInitializer.setAgreePrivacy(app, true);
+            // 百度定位 7.5 开始，要求必须同意隐私政策，定位需要单独设置
+            LocationClient.setAgreePrivacy(true);
+            SDKInitializer.setApiKey(apiKey);
+            // 在使用 SDK 各组间之前初始化 context 信息，传入 ApplicationContext
+            SDKInitializer.initialize(app);
+            SDKInitializer.setCoordType(CoordType.BD09LL);
+            sBaiduSdkReady = true;
+            return true;
+        } catch (Exception e) {
+            sBaiduSdkReady = false;
+            XLog.e(Obs.tag(), Obs.baiduMapInitFail() + " - " + e.getMessage());
+            return false;
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
 
-        initXlog();
+        // 新进程启动时服务尚未运行，清理可能残留的运行标记，避免误绑定并拉起已停止的服务
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putBoolean("mock_service_running", false)
+                .apply();
 
-        try {
-            // 百度地图 7.5 开始，要求必须同意隐私政策，默认为false
-            SDKInitializer.setAgreePrivacy(this, true);
-            // 百度定位 7.5 开始，要求必须同意隐私政策，默认为false(官方说可以统一为以上接口，但实际测试并不行，定位还是需要单独设置)
-            LocationClient.setAgreePrivacy(true);
-            // 从 SharedPreferences 读取用户填写的百度地图 API Key
-            SharedPreferences prefs = getSharedPreferences("baidu_map_prefs", MODE_PRIVATE);
-            String apiKey = prefs.getString("api_key", "");
-            if (!apiKey.isEmpty()) {
-                SDKInitializer.setApiKey(apiKey);
-            }
-            // 在使用 SDK 各组间之前初始化 context 信息，传入 ApplicationContext
-            SDKInitializer.initialize(this);
+        boolean logOff = PreferenceManager.getDefaultSharedPreferences(this)
+                .getBoolean(KEY_LOG_OFF, false);
+        initXlog(logOff);
 
-            SDKInitializer.setCoordType(CoordType.BD09LL);
-            sBaiduSdkReady = true;
-        } catch (Exception e) {
-            XLog.e(Obs.tag(), Obs.baiduMapInitFail() + " - " + e.getMessage());
+        initBaiduSdk(this);
+    }
 
+    /**
+     * 设置页切换"关闭日志"后立即生效：关闭时停止所有输出并释放文件写入器。
+     */
+    public static void refreshLogging(Context context) {
+        Context app = context.getApplicationContext();
+        boolean logOff = PreferenceManager.getDefaultSharedPreferences(app)
+                .getBoolean(KEY_LOG_OFF, false);
+        if (app instanceof GoApplication) {
+            ((GoApplication) app).initXlog(logOff);
         }
     }
 
     /**
      * Initialize XLog.
      */
-    private void initXlog() {
+    private void initXlog(boolean logOff) {
+        if (logOff) {
+            LogConfiguration config = new LogConfiguration.Builder()
+                    .logLevel(LogLevel.NONE)
+                    .build();
+            XLog.init(config);
+            return;
+        }
+
         File logPath = getExternalFilesDir("Logs");
         if (logPath != null) {
             LogConfiguration config = new LogConfiguration.Builder()

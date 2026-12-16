@@ -59,7 +59,7 @@
     <string name="setting_walk_default">1.2</string>
     <string name="setting_run">跑步速度(米/秒)</string>
     <string name="setting_run_default">3.6</string>
-    <string name="setting_bike">驾驶速度(米/秒)</string>
+    <string name="setting_bike">自行车速度(米/秒)</string>
     <string name="setting_bike_default">10.0</string>
     <string name="setting_altitude">海拔高度(米)</string>
     <string name="setting_altitude_default">55.0</string>
@@ -69,8 +69,8 @@
     <string name="setting_random_offset">随机偏移</string>
     <string name="setting_random_offset_summary">仅在使用历史位置时生效</string>
     <string name="setting_random_offset_default">10.0</string>
-    <string name="setting_lat_max_offset">经度最大偏移距离(米)</string>
-    <string name="setting_lon_max_offset">纬度最大偏移距离(米)</string>
+    <string name="setting_lat_max_offset">纬度最大偏移距离(米)</string>
+    <string name="setting_lon_max_offset">经度最大偏移距离(米)</string>
     <!-- 记录相关参数 -->
     <string name="setting_group_log">记录</string>
     <string name="setting_log_off">关闭日志</string>
@@ -109,6 +109,7 @@
     <string name="nav_menu_dev">开发人员选项</string>
     <string name="nav_menu_more">更多</string>
     <string name="nav_menu_upgrade">检测更新</string>
+    <string name="nav_menu_schedule">日程提醒</string>
     <string name="nav_menu_feedback">问题反馈</string>
     <string name="nav_menu_contact">联系作者</string>
     <string name="nav_app_tips">仅供学习使用，否则后果自负!</string>

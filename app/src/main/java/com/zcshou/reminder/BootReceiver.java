@@ -19,6 +19,7 @@ public class BootReceiver extends BroadcastReceiver {
             "android.intent.action.QUICKBOOT_POWERON".equals(intent.getAction())) {
             XLog.d(Obs.tag());
             new WorkplaceReminderManager(context).scheduleAll();
+            ScheduleReminderManager.scheduleAll(context);
         }
     }
 }

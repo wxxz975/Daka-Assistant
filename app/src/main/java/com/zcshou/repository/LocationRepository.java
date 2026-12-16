@@ -53,7 +53,6 @@ public class LocationRepository {
             XLog.e(Obs.tag(), e);
         } finally {
             if (cursor != null) cursor.close();
-            if (db != null) db.close();
         }
         return records;
     }
@@ -64,15 +63,12 @@ public class LocationRepository {
      * 保存记录：若相同 WGS84 坐标已存在则先删后插（去重刷新时间戳）。
      */
     public void save(LocationRecord record) {
-        SQLiteDatabase db = null;
         try {
-            db = mDbHelper.getWritableDatabase();
+            SQLiteDatabase db = mDbHelper.getWritableDatabase();
             ContentValues cv = recordToValues(record);
             DataBaseHistoryLocation.saveHistoryLocation(db, cv);
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
-        } finally {
-            if (db != null) db.close();
         }
     }
 
@@ -82,14 +78,11 @@ public class LocationRepository {
      * 更新记录名称。
      */
     public void updateName(int id, String newName) {
-        SQLiteDatabase db = null;
         try {
-            db = mDbHelper.getWritableDatabase();
+            SQLiteDatabase db = mDbHelper.getWritableDatabase();
             DataBaseHistoryLocation.updateHistoryLocation(db, String.valueOf(id), newName);
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
-        } finally {
-            if (db != null) db.close();
         }
     }
 
@@ -99,9 +92,8 @@ public class LocationRepository {
      * 删除单条记录。
      */
     public boolean delete(int id) {
-        SQLiteDatabase db = null;
         try {
-            db = mDbHelper.getWritableDatabase();
+            SQLiteDatabase db = mDbHelper.getWritableDatabase();
             db.delete(DataBaseHistoryLocation.TABLE_NAME,
                     DataBaseHistoryLocation.DB_COLUMN_ID + " = ?",
                     new String[]{String.valueOf(id)});
@@ -109,8 +101,6 @@ public class LocationRepository {
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
             return false;
-        } finally {
-            if (db != null) db.close();
         }
     }
 
@@ -118,16 +108,13 @@ public class LocationRepository {
      * 清空全部记录。
      */
     public boolean deleteAll() {
-        SQLiteDatabase db = null;
         try {
-            db = mDbHelper.getWritableDatabase();
+            SQLiteDatabase db = mDbHelper.getWritableDatabase();
             db.delete(DataBaseHistoryLocation.TABLE_NAME, null, null);
             return true;
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
             return false;
-        } finally {
-            if (db != null) db.close();
         }
     }
 
@@ -135,17 +122,14 @@ public class LocationRepository {
      * 清理超过指定天数的过期记录。
      */
     public void purgeExpired(double retainDays) {
-        SQLiteDatabase db = null;
         try {
-            db = mDbHelper.getWritableDatabase();
+            SQLiteDatabase db = mDbHelper.getWritableDatabase();
             long cutoff = System.currentTimeMillis() / 1000 - (long)(retainDays * 24 * 3600);
             db.delete(DataBaseHistoryLocation.TABLE_NAME,
                     DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP + " < ?",
                     new String[]{String.valueOf(cutoff)});
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
-        } finally {
-            if (db != null) db.close();
         }
     }
 

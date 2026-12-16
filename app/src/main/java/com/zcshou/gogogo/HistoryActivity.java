@@ -82,7 +82,9 @@ public class HistoryActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
-        mHistoryLocationDB.close();
+        if (mHistoryLocationDB != null) {
+            mHistoryLocationDB.close();
+        }
         super.onDestroy();
     }
 
@@ -136,8 +138,10 @@ public class HistoryActivity extends BaseActivity {
     private List<Map<String, Object>> fetchAllRecord() {
         List<Map<String, Object>> data = new ArrayList<>();
 
+        Cursor cursor = null;
         try {
-            Cursor cursor = mHistoryLocationDB.query(DataBaseHistoryLocation.TABLE_NAME, null,
+            if (mHistoryLocationDB == null) return data;
+            cursor = mHistoryLocationDB.query(DataBaseHistoryLocation.TABLE_NAME, null,
                     DataBaseHistoryLocation.DB_COLUMN_ID + " > ?", new String[] {"0"},
                     null, null, DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP + " DESC", null);
 
@@ -169,22 +173,25 @@ public class HistoryActivity extends BaseActivity {
                 item.put(KEY_BD09_LAT,       doubleBDLatitude);
                 data.add(item);
             }
-            cursor.close();
         } catch (Exception e) {
             data.clear();
             Log.e("HistoryActivity", "ERROR - fetchAllRecord");
+        } finally {
+            if (cursor != null) cursor.close();
         }
 
         return data;
     }
 
     private void recordArchive() {
+        if (mHistoryLocationDB == null) return;
         double limits;
         try {
-            limits = Double.parseDouble(sharedPreferences.getString("setting_pos_history", getResources().getString(R.string.history_expiration)));
+            limits = Double.parseDouble(sharedPreferences.getString("setting_history_expiration", getResources().getString(R.string.history_expiration)));
         } catch (NumberFormatException e) {  // GOOD: The exception is caught.
             limits = 7;
         }
+        if (limits <= 0) limits = 7;
         final long weekSecond = (long) (limits * 24 * 60 * 60);
 
         try {
@@ -237,29 +244,19 @@ public class HistoryActivity extends BaseActivity {
                     mRecordListView.setAdapter(simAdapt);
                 } else {
                     List<Map<String, Object>> searchRet = new ArrayList<>();
-                    for (int i = 0; i < mAllRecord.size(); i++){
-                        if (mAllRecord.get(i).toString().indexOf(newText) > 0){
+                    String needle = newText.toLowerCase(Locale.ROOT);
+                    for (int i = 0; i < mAllRecord.size(); i++) {
+                        if (mAllRecord.get(i).toString().toLowerCase(Locale.ROOT).contains(needle)) {
                             searchRet.add(mAllRecord.get(i));
                         }
                     }
-                    if (!searchRet.isEmpty()) {
-                        SimpleAdapter simAdapt = new SimpleAdapter(
-                                HistoryActivity.this.getBaseContext(),
-                                searchRet,
-                                R.layout.history_item,
-                                new String[]{KEY_ID, KEY_LOCATION, KEY_TIME, KEY_LNG_LAT_WGS, KEY_LNG_LAT_CUSTOM}, // 与下面数组元素要一一对应
-                                new int[]{R.id.LocationID, R.id.LocationText, R.id.TimeText, R.id.WGSLatLngText, R.id.BDLatLngText});
-                        mRecordListView.setAdapter(simAdapt);
-                    } else {
-                        GoUtils.DisplayToast(HistoryActivity.this, getResources().getString(R.string.history_error_search));
-                        SimpleAdapter simAdapt = new SimpleAdapter(
-                                HistoryActivity.this.getBaseContext(),
-                                mAllRecord,
-                                R.layout.history_item,
-                                new String[]{KEY_ID, KEY_LOCATION, KEY_TIME, KEY_LNG_LAT_WGS, KEY_LNG_LAT_CUSTOM}, // 与下面数组元素要一一对应
-                                new int[]{R.id.LocationID, R.id.LocationText, R.id.TimeText, R.id.WGSLatLngText, R.id.BDLatLngText});
-                        mRecordListView.setAdapter(simAdapt);
-                    }
+                    SimpleAdapter simAdapt = new SimpleAdapter(
+                            HistoryActivity.this.getBaseContext(),
+                            searchRet,
+                            R.layout.history_item,
+                            new String[]{KEY_ID, KEY_LOCATION, KEY_TIME, KEY_LNG_LAT_WGS, KEY_LNG_LAT_CUSTOM}, // 与下面数组元素要一一对应
+                            new int[]{R.id.LocationID, R.id.LocationText, R.id.TimeText, R.id.WGSLatLngText, R.id.BDLatLngText});
+                    mRecordListView.setAdapter(simAdapt);
                 }
 
                 return false;
@@ -311,7 +308,9 @@ public class HistoryActivity extends BaseActivity {
         double randomLonOffset = (Math.random() * 2 - 1) * lon_max_offset;  // Longitude offset (meters)
         double randomLatOffset = (Math.random() * 2 - 1) * lat_max_offset;  // Latitude offset (meters)
 
-        lon += randomLonOffset / 111320;    // (meters -> longitude)
+        double cosLat = Math.cos(Math.toRadians(lat));
+        if (Math.abs(cosLat) < 1e-6) cosLat = 1e-6;
+        lon += randomLonOffset / (111320 * cosLat);    // (meters -> longitude, 按纬度修正)
         lat += randomLatOffset / 110574;    // (meters -> latitude)
 
         String offsetMessage = String.format(Locale.US, "经度偏移: %.2f米\n纬度偏移: %.2f米", randomLonOffset, randomLatOffset);

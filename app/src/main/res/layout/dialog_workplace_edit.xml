@@ -20,7 +20,39 @@
         android:hint="请输入地点名称"
         android:inputType="text"
         android:maxLines="1"
-        android:layout_marginBottom="16dp" />
+        android:layout_marginBottom="12dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="坐标（BD09，可选；填写后可用于“常用地点”一键跳转）"
+        android:textSize="13sp"
+        android:textColor="#555555" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="16dp">
+
+        <EditText
+            android:id="@+id/et_workplace_lng"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="经度"
+            android:inputType="numberDecimal|numberSigned"
+            android:maxLines="1" />
+
+        <EditText
+            android:id="@+id/et_workplace_lat"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="纬度"
+            android:inputType="numberDecimal|numberSigned"
+            android:maxLines="1" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

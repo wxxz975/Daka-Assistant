@@ -34,11 +34,11 @@ import com.zcshou.utils.GoUtils;
 import java.util.ArrayList;
 
 public class WelcomeActivity extends AppCompatActivity {
-    private static SharedPreferences preferences;
+    private SharedPreferences preferences;
     private static final String KEY_ACCEPT_AGREEMENT = "KEY_ACCEPT_AGREEMENT";
     private static final String KEY_ACCEPT_PRIVACY = "KEY_ACCEPT_PRIVACY";
 
-    private static boolean isPermission = false;
+    private boolean isPermission = false;
     private static final int SDK_PERMISSION_REQUEST = 127;
     private static final ArrayList<String> ReqPermissions = new ArrayList<>();
 
@@ -50,6 +50,7 @@ public class WelcomeActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        isPermission = false;
         setContentView(R.layout.activity_welcome);
 
         // 生成默认参数的值（一定要尽可能早的调用，因为后续有些界面可能需要使用参数）
@@ -131,13 +132,6 @@ public class WelcomeActivity extends AppCompatActivity {
          * 读写权限和电话状态权限非必要权限(建议授予)只会申请一次，用户同意或者禁止，只会弹一次
          * Android 13+ READ_EXTERNAL_STORAGE 已废弃，不再申请
          */
-        if (Build.VERSION.SDK_INT < 33) {
-            // 读写权限
-            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                ReqPermissions.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-        }
-
         if (ReqPermissions.isEmpty()) {
             isPermission = true;
         } else {
@@ -153,11 +147,6 @@ public class WelcomeActivity extends AppCompatActivity {
         try {
         if (!checkBox.isChecked()) {
             GoUtils.DisplayToast(this, getResources().getString(R.string.app_error_agreement));
-            return;
-        }
-
-        if (!GoUtils.isNetworkAvailable(this)) {
-            GoUtils.DisplayToast(this, getResources().getString(R.string.app_error_network));
             return;
         }
 
@@ -297,6 +286,10 @@ public class WelcomeActivity extends AppCompatActivity {
             } else {
                 mPrivacy = false;
                 mAgreement = false;
+                preferences.edit()
+                        .putBoolean(KEY_ACCEPT_AGREEMENT, false)
+                        .putBoolean(KEY_ACCEPT_PRIVACY, false)
+                        .apply();
             }
         });
 
@@ -331,7 +324,9 @@ public class WelcomeActivity extends AppCompatActivity {
         };
         int agreement_start = str.indexOf("《");
         int agreement_end = str.indexOf("》") + 1;
-        builder.setSpan(clickSpanAgreement, agreement_start,agreement_end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (agreement_start >= 0 && agreement_end > agreement_start && agreement_end <= str.length()) {
+            builder.setSpan(clickSpanAgreement, agreement_start, agreement_end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         ClickableSpan clickSpanPrivacy = new ClickableSpan() {
             @Override
             public void onClick(@NonNull View widget) {
@@ -346,7 +341,9 @@ public class WelcomeActivity extends AppCompatActivity {
         };
         int privacy_start = str.indexOf("《", agreement_end);
         int privacy_end = str.indexOf("》", agreement_end) + 1;
-        builder.setSpan(clickSpanPrivacy, privacy_start, privacy_end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (privacy_start >= 0 && privacy_end > privacy_start && privacy_end <= str.length()) {
+            builder.setSpan(clickSpanPrivacy, privacy_start, privacy_end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return builder;
     }
 }

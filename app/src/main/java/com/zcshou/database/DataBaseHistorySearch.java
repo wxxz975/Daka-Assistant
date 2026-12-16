@@ -43,17 +43,22 @@ public class DataBaseHistorySearch extends SQLiteOpenHelper {
     
     @Override
     public void onUpgrade(SQLiteDatabase sqLiteDatabase, int oldVersion, int newVersion) {
-        String sql = "DROP TABLE IF EXISTS " + TABLE_NAME;
-        sqLiteDatabase.execSQL(sql);
+        // 保留用户数据；当前建表语句为 IF NOT EXISTS，后续版本在此按 oldVersion 增量迁移
         onCreate(sqLiteDatabase);
     }
 
     public static void saveHistorySearch(SQLiteDatabase sqLiteDatabase, ContentValues contentValues) {
         try {
-            // 先删除原来的记录，再插入新记录
+            // 先删除原来的记录，再插入新记录；事务保护
             String searchKey = contentValues.get(DataBaseHistorySearch.DB_COLUMN_KEY).toString();
-            sqLiteDatabase.delete(DataBaseHistorySearch.TABLE_NAME, DataBaseHistorySearch.DB_COLUMN_KEY + " = ?", new String[] {searchKey});
-            sqLiteDatabase.insert(DataBaseHistorySearch.TABLE_NAME, null, contentValues);
+            sqLiteDatabase.beginTransaction();
+            try {
+                sqLiteDatabase.delete(DataBaseHistorySearch.TABLE_NAME, DataBaseHistorySearch.DB_COLUMN_KEY + " = ?", new String[] {searchKey});
+                sqLiteDatabase.insert(DataBaseHistorySearch.TABLE_NAME, null, contentValues);
+                sqLiteDatabase.setTransactionSuccessful();
+            } finally {
+                sqLiteDatabase.endTransaction();
+            }
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }

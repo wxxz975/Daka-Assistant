@@ -36,22 +36,27 @@ public class DataBaseHistoryLocation extends SQLiteOpenHelper {
     
     @Override
     public void onUpgrade(SQLiteDatabase sqLiteDatabase, int oldVersion, int newVersion) {
-        String sql = "DROP TABLE IF EXISTS " + TABLE_NAME;
-        sqLiteDatabase.execSQL(sql);
+        // 保留用户数据；当前建表语句为 IF NOT EXISTS，后续版本在此按 oldVersion 增量迁移
         onCreate(sqLiteDatabase);
     }
 
     // 保存选择的位置
     public static void saveHistoryLocation(SQLiteDatabase sqLiteDatabase, ContentValues contentValues) {
         try {
-            // 先删除原来的记录，再插入新记录
+            // 先删除原来的记录，再插入新记录；放在事务中避免并发写出重复/丢失
             String longitudeWgs84 = contentValues.getAsString(DB_COLUMN_LONGITUDE_WGS84);
             String latitudeWgs84 = contentValues.getAsString(DB_COLUMN_LATITUDE_WGS84);
-            sqLiteDatabase.delete(TABLE_NAME,
-                            DB_COLUMN_LONGITUDE_WGS84 + " = ? AND " +
-                            DB_COLUMN_LATITUDE_WGS84 + " = ?",
-                    new String[] {longitudeWgs84, latitudeWgs84});
-            sqLiteDatabase.insert(TABLE_NAME, null, contentValues);
+            sqLiteDatabase.beginTransaction();
+            try {
+                sqLiteDatabase.delete(TABLE_NAME,
+                                DB_COLUMN_LONGITUDE_WGS84 + " = ? AND " +
+                                DB_COLUMN_LATITUDE_WGS84 + " = ?",
+                        new String[] {longitudeWgs84, latitudeWgs84});
+                sqLiteDatabase.insert(TABLE_NAME, null, contentValues);
+                sqLiteDatabase.setTransactionSuccessful();
+            } finally {
+                sqLiteDatabase.endTransaction();
+            }
         } catch (Exception e) {
             XLog.e(Obs.tag());
         }

@@ -94,45 +94,15 @@ public class JoyStick extends View {
     private LinearLayout mSearchLayout;
 
     public JoyStick(Context context) {
-        super(context);
-        this.mContext = context;
+        this(context, null, 0);
+    }
 
-        sharedPreferences = PreferenceManager.getDefaultSharedPreferences(mContext);
-
-        initWindowManager();
-
-        inflater = LayoutInflater.from(mContext);
-
-        if (inflater != null) {
-            initJoyStickView();
-
-            initJoyStickMapView();
-
-            initHistoryView();
-        }
+    public JoyStick(Context context, AttributeSet attrs) {
+        this(context, attrs, 0);
     }
 
     public JoyStick(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        this.mContext = context;
-
-        sharedPreferences = PreferenceManager.getDefaultSharedPreferences(mContext);
-
-        initWindowManager();
-
-        inflater = LayoutInflater.from(mContext);
-
-        if (inflater != null) {
-            initJoyStickView();
-
-            initJoyStickMapView();
-
-            initHistoryView();
-        }
-    }
-
-    public JoyStick(Context context, AttributeSet attrs) {
-        super(context, attrs);
         this.mContext = context;
 
         sharedPreferences = PreferenceManager.getDefaultSharedPreferences(mContext);
@@ -266,7 +236,9 @@ public class JoyStick extends View {
                 // 注意：这里的 x y 与 圆中角度的对应问题（以 X 轴正向为 0 度）且转换为 km
                 disLng = mSpeed * (double)(DivGo / 1000) * mR * Math.cos(mAngle * 2 * Math.PI / 360) / 1000;// 注意安卓中的三角函数使用的是弧度
                 disLat = mSpeed * (double)(DivGo / 1000) * mR * Math.sin(mAngle * 2 * Math.PI / 360) / 1000;// 注意安卓中的三角函数使用的是弧度
-                mListener.onMoveInfo(mSpeed, disLng, disLat, 90.0F-mAngle);
+                if (mListener != null) {
+                    mListener.onMoveInfo(mSpeed, disLng, disLat, 90.0F - mAngle);
+                }
                 mTimer.start();
             }
         });
@@ -391,7 +363,9 @@ public class JoyStick extends View {
                 // 注意：这里的 x y 与 圆中角度的对应问题（以 X 轴正向为 0 度）且转换为 km
                 disLng = mSpeed * (double)(DivGo / 1000) * mR * Math.cos(mAngle * 2 * Math.PI / 360) / 1000;// 注意安卓中的三角函数使用的是弧度
                 disLat = mSpeed * (double)(DivGo / 1000) * mR * Math.sin(mAngle * 2 * Math.PI / 360) / 1000;// 注意安卓中的三角函数使用的是弧度
-                mListener.onMoveInfo(mSpeed, disLng, disLat, 90.0F-mAngle);
+                if (mListener != null) {
+                    mListener.onMoveInfo(mSpeed, disLng, disLat, 90.0F - mAngle);
+                }
             }
         }
     }

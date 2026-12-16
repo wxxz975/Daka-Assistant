@@ -67,7 +67,6 @@ public class WorkplaceActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         if (mCursor != null) mCursor.close();
-        if (mDb     != null) mDb.close();
         super.onDestroy();
     }
 
@@ -86,7 +85,7 @@ public class WorkplaceActivity extends BaseActivity {
     }
 
     private void refreshList() {
-        if (mCursor != null) mCursor.close();
+        Cursor oldCursor = mCursor;
         mCursor = mDbHelper.queryAll(mDb);
 
         mAdapter = new SimpleCursorAdapter(
@@ -98,6 +97,7 @@ public class WorkplaceActivity extends BaseActivity {
                 new int[]{android.R.id.text1, android.R.id.text2},
                 0);
         mListView.setAdapter(mAdapter);
+        if (oldCursor != null) oldCursor.close();
 
         mListView.setOnItemClickListener((parent, view, position, id) ->
                 showEditDialog(id));
@@ -107,6 +107,8 @@ public class WorkplaceActivity extends BaseActivity {
                     .setTitle("删除地点")
                     .setMessage(Obs.confirmDelete())
                     .setPositiveButton("删除", (d, w) -> {
+                        // 删除前先取消该地点的闹钟，避免删除后查不到 id 导致旧闹钟残留
+                        new WorkplaceReminderManager(this).cancelForWorkplace(id);
                         mDbHelper.delete(id);
                         reschedule();
                         refreshList();
@@ -124,6 +126,8 @@ public class WorkplaceActivity extends BaseActivity {
                 .inflate(R.layout.dialog_workplace_edit, null);
 
         EditText etName    = view.findViewById(R.id.et_workplace_name);
+        EditText etLng     = view.findViewById(R.id.et_workplace_lng);
+        EditText etLat     = view.findViewById(R.id.et_workplace_lat);
         TextView tvCheckIn = view.findViewById(R.id.tv_check_in_time);
         TextView tvCheckOut= view.findViewById(R.id.tv_check_out_time);
         Button btnPickIn   = view.findViewById(R.id.btn_pick_in_time);
@@ -145,6 +149,10 @@ public class WorkplaceActivity extends BaseActivity {
                     checkOutTime[0] = c.getString(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_CHECK_OUT_TIME));
                     bd09Lng[0] = c.getDouble(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_BD09_LNG));
                     bd09Lat[0] = c.getDouble(c.getColumnIndexOrThrow(DataBaseWorkplace.COLUMN_BD09_LAT));
+                    if (bd09Lng[0] != 0 || bd09Lat[0] != 0) {
+                        etLng.setText(String.valueOf(bd09Lng[0]));
+                        etLat.setText(String.valueOf(bd09Lat[0]));
+                    }
                 }
             } catch (Exception e) {
                 XLog.e("WorkplaceActivity: load record error - " + e.getMessage());
@@ -170,29 +178,59 @@ public class WorkplaceActivity extends BaseActivity {
             }, hm[0], hm[1], true).show();
         });
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(id > 0 ? Obs.editPlace() : Obs.newPlace())
                 .setView(view)
-                .setPositiveButton("保存", (d, w) -> {
-                    String name = etName.getText().toString().trim();
-                    if (name.isEmpty()) {
-                        GoUtils.DisplayToast(this, "地点名称不能为空");
-                        return;
-                    }
-                    if (id > 0) {
-                        mDbHelper.update(id, name, bd09Lng[0], bd09Lat[0],
-                                checkInTime[0], checkOutTime[0], 1);
-                    } else {
-                        mDbHelper.insert(name, bd09Lng[0], bd09Lat[0],
-                                checkInTime[0], checkOutTime[0]);
-                    }
-                    reschedule();
-                    refreshList();
-                    GoUtils.DisplayToast(this, "已保存，提醒已更新");
-                })
-                .setNegativeButton("取消", null);
-
-        builder.show();
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null)
+                .create();
+        dialog.show();
+        // 校验失败时保持对话框不关闭
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = etName.getText().toString().trim();
+            if (name.isEmpty()) {
+                GoUtils.DisplayToast(this, "地点名称不能为空");
+                return;
+            }
+            String lngStr = etLng.getText().toString().trim();
+            String latStr = etLat.getText().toString().trim();
+            double lng = 0;
+            double lat = 0;
+            if (!lngStr.isEmpty() || !latStr.isEmpty()) {
+                if (lngStr.isEmpty() || latStr.isEmpty()) {
+                    GoUtils.DisplayToast(this, "经纬度需同时填写或同时留空");
+                    return;
+                }
+                try {
+                    lng = Double.parseDouble(lngStr);
+                    lat = Double.parseDouble(latStr);
+                } catch (NumberFormatException e) {
+                    GoUtils.DisplayToast(this, "坐标格式不正确");
+                    return;
+                }
+                if (lng < -180.0 || lng > 180.0) {
+                    GoUtils.DisplayToast(this, getResources().getString(R.string.app_error_longitude));
+                    return;
+                }
+                if (lat < -90.0 || lat > 90.0) {
+                    GoUtils.DisplayToast(this, getResources().getString(R.string.app_error_latitude));
+                    return;
+                }
+            }
+            bd09Lng[0] = lng;
+            bd09Lat[0] = lat;
+            if (id > 0) {
+                mDbHelper.update(id, name, bd09Lng[0], bd09Lat[0],
+                        checkInTime[0], checkOutTime[0], 1);
+            } else {
+                mDbHelper.insert(name, bd09Lng[0], bd09Lat[0],
+                        checkInTime[0], checkOutTime[0]);
+            }
+            reschedule();
+            refreshList();
+            GoUtils.DisplayToast(this, "已保存，提醒已更新");
+            dialog.dismiss();
+        });
     }
 
     private void reschedule() {

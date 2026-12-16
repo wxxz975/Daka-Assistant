@@ -18,6 +18,9 @@ public class ShareUtils {
     }
 
     public static void shareFile(Context context, File file, String title) {
+        if (file == null || !file.exists()) {
+            return;
+        }
         Intent share = new Intent(Intent.ACTION_SEND);
         share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         share.putExtra(Intent.EXTRA_STREAM, getUriFromFile(context, file));
@@ -27,7 +30,7 @@ public class ShareUtils {
 
     public static void shareText(Context context, String title, String text) {
         Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("application/plain");
+        share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT, text);
         share.putExtra(Intent.EXTRA_SUBJECT, title);
         context.startActivity(Intent.createChooser(share, title));

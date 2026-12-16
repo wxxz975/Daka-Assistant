@@ -7,10 +7,9 @@ import androidx.preference.EditTextPreference;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
+import androidx.preference.PreferenceManager;
 import androidx.preference.SwitchPreferenceCompat;
 
-import com.baidu.mapapi.SDKInitializer;
-import com.elvishew.xlog.XLog;
 import com.zcshou.utils.GoUtils;
 
 import java.util.Objects;
@@ -18,16 +17,9 @@ import java.util.Objects;
 public class FragmentSettings extends PreferenceFragmentCompat {
 
     /**
-     * 基础设置：只检查非空。
-     */
-    private void setupDecimalEditTextPreference(EditTextPreference preference) {
-        setupRangedDecimalPreference(preference, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, null);
-    }
-
-    /**
      * 带范围校验的 EditTextPreference。
-     * @param min       最小允许値（含）
-     * @param max       最大允许値（含）
+     * @param min       最小允许值（含）
+     * @param max       最大允许值（含）
      * @param rangeHint 范围说明，如 "0 ~ 100"，null 时不附加提示
      */
     private void setupRangedDecimalPreference(EditTextPreference preference,
@@ -52,8 +44,8 @@ public class FragmentSettings extends PreferenceFragmentCompat {
                 double v = Double.parseDouble(raw);
                 if (v < min || v > max) {
                     String msg = rangeHint != null
-                            ? "请输入 " + rangeHint + " 范围内的値"
-                            : "输入値超出允许范围";
+                            ? "请输入 " + rangeHint + " 范围内的值"
+                            : "输入值超出允许范围";
                     GoUtils.DisplayToast(getContext(), msg);
                     return false;
                 }
@@ -93,34 +85,30 @@ public class FragmentSettings extends PreferenceFragmentCompat {
         EditTextPreference pfAltitude = findPreference("setting_altitude");
         setupRangedDecimalPreference(pfAltitude, -500.0, 9999.0, "-500 ~ 9999");
 
-        // 纬度随机偏移 0 ~ 0.01°（归一度约 111m）
+        // 随机偏移（单位：米），与 HistoryActivity.randomOffset 保持一致
         EditTextPreference pfLatOffset = findPreference("setting_lat_max_offset");
-        setupRangedDecimalPreference(pfLatOffset, 0.0, 0.01, "0 ~ 0.01");
+        setupRangedDecimalPreference(pfLatOffset, 0.0, 1000.0, "0 ~ 1000");
 
-        // 经度随机偏移 0 ~ 0.01°
         EditTextPreference pfLonOffset = findPreference("setting_lon_max_offset");
-        setupRangedDecimalPreference(pfLonOffset, 0.0, 0.01, "0 ~ 0.01");
+        setupRangedDecimalPreference(pfLonOffset, 0.0, 1000.0, "0 ~ 1000");
 
         SwitchPreferenceCompat pLog = findPreference("setting_log_off");
         if (pLog != null) {
             pLog.setOnPreferenceChangeListener((preference, newValue) -> {
-                if(((SwitchPreferenceCompat) preference).isChecked() != (Boolean) newValue) {
-                    XLog.d(preference.getKey() + newValue);
-
-                    if (Boolean.parseBoolean(newValue.toString())) {
-                        XLog.d("on");
-                    } else {
-                        XLog.d("off");
-                    }
-                    return true;
-                } else {
-                    return false;
+                boolean logOff = (Boolean) newValue;
+                // 先写入再刷新，refreshLogging 会读取该偏好
+                if (getContext() != null) {
+                    PreferenceManager.getDefaultSharedPreferences(requireContext())
+                            .edit().putBoolean(preference.getKey(), logOff).apply();
+                    GoApplication.refreshLogging(requireContext());
                 }
+                return true;
             });
         }
 
+        // 历史记录有效期 1 ~ 3650 天，避免 0/负值清空全部记录
         EditTextPreference pfPosHisValid = findPreference("setting_history_expiration");
-        setupDecimalEditTextPreference(pfPosHisValid);
+        setupRangedDecimalPreference(pfPosHisValid, 1.0, 3650.0, "1 ~ 3650");
 
         // 设置版本号
         String verName;

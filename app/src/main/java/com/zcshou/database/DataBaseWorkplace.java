@@ -49,7 +49,7 @@ public class DataBaseWorkplace extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_NAME);
+        // 保留用户数据；后续版本在此按 oldVersion 增量迁移。当前建表语句为 IF NOT EXISTS。
         onCreate(db);
     }
 
@@ -57,7 +57,9 @@ public class DataBaseWorkplace extends SQLiteOpenHelper {
 
     public long insert(String name, double bd09Lng, double bd09Lat,
                        String checkInTime, String checkOutTime) {
-        try (SQLiteDatabase db = getWritableDatabase()) {
+        try {
+            // 不关闭 SQLiteOpenHelper 缓存的数据库连接，避免使其它 Cursor/SQLiteDatabase 失效
+            SQLiteDatabase db = getWritableDatabase();
             ContentValues cv = new ContentValues();
             cv.put(COLUMN_NAME,          name);
             cv.put(COLUMN_BD09_LNG,      bd09Lng);
@@ -74,7 +76,8 @@ public class DataBaseWorkplace extends SQLiteOpenHelper {
 
     public boolean update(long id, String name, double bd09Lng, double bd09Lat,
                           String checkInTime, String checkOutTime, int enabled) {
-        try (SQLiteDatabase db = getWritableDatabase()) {
+        try {
+            SQLiteDatabase db = getWritableDatabase();
             ContentValues cv = new ContentValues();
             cv.put(COLUMN_NAME,          name);
             cv.put(COLUMN_BD09_LNG,      bd09Lng);
@@ -92,7 +95,8 @@ public class DataBaseWorkplace extends SQLiteOpenHelper {
     }
 
     public boolean delete(long id) {
-        try (SQLiteDatabase db = getWritableDatabase()) {
+        try {
+            SQLiteDatabase db = getWritableDatabase();
             int rows = db.delete(TABLE_NAME, COLUMN_ID + " = ?",
                     new String[]{String.valueOf(id)});
             return rows > 0;

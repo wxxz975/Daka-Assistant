@@ -1,10 +1,9 @@
 package com.zcshou.gogogo;
 
-import android.app.DownloadManager;
-import android.app.AlarmManager;
-import android.app.PendingIntent;
 import android.app.TimePickerDialog;
-import android.content.BroadcastReceiver;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
@@ -23,13 +22,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
+import java.security.MessageDigest;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -81,14 +79,12 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.navigation.NavigationView;
 import com.google.android.material.snackbar.Snackbar;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -98,17 +94,17 @@ import com.zcshou.controller.MockLocationController;
 import com.zcshou.database.DataBaseHistoryLocation;
 import com.zcshou.database.DataBaseHistorySearch;
 import com.zcshou.database.DataBaseWorkplace;
+import com.zcshou.model.Coordinate;
+import com.zcshou.model.LocationRecord;
+import com.zcshou.reminder.ScheduleReminderManager;
+import com.zcshou.repository.LocationRepository;
 import com.zcshou.utils.Obs;
-import com.zcshou.reminder.WorkplaceReminderManager;
-import com.zcshou.reminder.WorkplaceReminderReceiver;
 import com.zcshou.utils.ShareUtils;
 import com.zcshou.utils.GoUtils;
-import com.zcshou.utils.Obs;
 import com.zcshou.utils.MapUtils;
 
 import com.elvishew.xlog.XLog;
 
-import io.noties.markwon.Markwon;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.OkHttpClient;
@@ -169,8 +165,8 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     private MockLocationController mMockLocationController;
     private FloatingActionButton mButtonStart;
     /*============================== 历史记录 相关 ==============================*/
-    private SQLiteDatabase mLocationHistoryDB;
     private SQLiteDatabase mSearchHistoryDB;
+    private LocationRepository mLocationRepository;
     /*============================== SearchView 相关 ==============================*/
     private SearchView searchView;
     private ListView mSearchList;
@@ -179,11 +175,6 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     private LinearLayout mHistoryLayout;
     private MenuItem searchItem;
     private SuggestionSearch mSuggestionSearch;
-    /*============================== 更新 相关 ==============================*/
-    private DownloadManager mDownloadManager = null;
-    private long mDownloadId;
-    private BroadcastReceiver mDownloadBdRcv;
-    private String mUpdateFilename;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -204,6 +195,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
 
         sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         mOkHttpClient = new OkHttpClient();
+        mLocationRepository = new LocationRepository(getApplicationContext());
 
         // 检查百度地图 API Key 是否已配置
         checkBaiduApiKey();
@@ -237,8 +229,9 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                 new MockLocationController.Callback() {
                     @Override
                     public void onServiceStarted() {
-                        recordCurrentLocation(mMarkLatLngMap == null ? 0 : mMarkLatLngMap.longitude,
-                                              mMarkLatLngMap == null ? 0 : mMarkLatLngMap.latitude);
+                        if (mMarkLatLngMap != null) {
+                            recordCurrentLocation(mMarkLatLngMap.longitude, mMarkLatLngMap.latitude, mMarkName);
+                        }
                         try { mBaiduMap.clear(); } catch (Exception ignored) {}
                         mMarkLatLngMap = null;
                     }
@@ -246,21 +239,20 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                     public void onServiceStopped() { }
                     @Override
                     public void onPositionUpdated() {
-                        recordCurrentLocation(mMarkLatLngMap == null ? 0 : mMarkLatLngMap.longitude,
-                                              mMarkLatLngMap == null ? 0 : mMarkLatLngMap.latitude);
+                        if (mMarkLatLngMap != null) {
+                            recordCurrentLocation(mMarkLatLngMap.longitude, mMarkLatLngMap.latitude, mMarkName);
+                        }
                         try { mBaiduMap.clear(); } catch (Exception ignored) {}
                         mMarkLatLngMap = null;
                     }
                 }
         );
+        mButtonStart.setImageResource(mMockLocationController.isRunning()
+                ? R.drawable.ic_fly : R.drawable.ic_position);
 
         initStoreHistory();
 
         initSearchView();
-
-        initUpdateVersion();
-
-        checkUpdateVersion(false);
 
         } catch (Exception e) {
             XLog.e(Obs.tag(), e);
@@ -315,14 +307,14 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     protected void onDestroy() {
         XLog.i("MainActivity: onDestroy");
 
-        if (mMockLocationController != null && mMockLocationController.isRunning()) {
+        // 仅解绑，不停止前台模拟服务；配置变更/系统重建后服务应继续运行
+        if (mMockLocationController != null) {
             try {
-                mMockLocationController.stop();
+                mMockLocationController.release();
             } catch (Exception e) {
                 XLog.e(Obs.tag(), e);
             }
         }
-        try { unregisterReceiver(mDownloadBdRcv); } catch (Exception ignored) {}
 
         try {
             if (mSensorManager != null) mSensorManager.unregisterListener(this);
@@ -352,9 +344,6 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         } catch (Exception ignored) {}
 
         //close db
-        try {
-            if (mLocationHistoryDB != null) mLocationHistoryDB.close();
-        } catch (Exception ignored) {}
         try {
             if (mSearchHistoryDB != null) mSearchHistoryDB.close();
         } catch (Exception ignored) {}
@@ -530,11 +519,14 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                         GoUtils.DisplayToast(this, getResources().getString(R.string.app_error_dev));
                     }
                 }
-            } else if (id == R.id.nav_update) {
-                checkUpdateVersion(true);
             } else if (id == R.id.nav_feedback) {
-                File file = new File(getExternalFilesDir("Logs"), GoApplication.LOG_FILE_NAME);
-                ShareUtils.shareFile(this, file, item.getTitle().toString());
+                File logDir = getExternalFilesDir("Logs");
+                File file = logDir == null ? null : new File(logDir, GoApplication.LOG_FILE_NAME);
+                if (file != null && file.exists()) {
+                    ShareUtils.shareFile(this, file, item.getTitle().toString());
+                } else {
+                    GoUtils.DisplayToast(this, "暂无日志文件（日志可能已关闭）");
+                }
             } else if (id == R.id.nav_contact) {
                             // 移除原始gitee链接，避免暴露原始项目来源
                             GoUtils.DisplayToast(this, "功能暂未开放");
@@ -607,15 +599,14 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     }
 
     /**
-     * 弹出日程提醒设置：选择提醒时间 -> 通过 AlarmManager 每天定时发通知。
+     * 弹出日程提醒设置：选择提醒时间 -> 按周重复的系统通知，开机/触发后自动重排。
      */
     private void showScheduleDialog() {
-        // 先检查是否有已设置的提醒
-        SharedPreferences prefs = getSharedPreferences("schedule_prefs", MODE_PRIVATE);
-        int savedHour = prefs.getInt("reminder_hour", -1);
-        int savedMin = prefs.getInt("reminder_min", -1);
-        String savedTitle = prefs.getString("reminder_title", "");
-        long savedDaysBit = prefs.getLong("reminder_days_bit", 0); // bit0=周日, bit1=周一... bit6=周六
+        final SharedPreferences prefs = ScheduleReminderManager.prefs(this);
+        int savedHour = prefs.getInt(ScheduleReminderManager.KEY_HOUR, -1);
+        int savedMin = prefs.getInt(ScheduleReminderManager.KEY_MIN, -1);
+        String savedTitle = prefs.getString(ScheduleReminderManager.KEY_TITLE, "");
+        long savedDaysBit = prefs.getLong(ScheduleReminderManager.KEY_DAYS_BIT, 0); // bit0=周日, bit1=周一... bit6=周六
 
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_schedule, null);
         final EditText etTitle = dialogView.findViewById(R.id.et_schedule_title);
@@ -624,9 +615,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
 
         final int[] pickHour = {savedHour >= 0 ? savedHour : 8};
         final int[] pickMin = {savedMin >= 0 ? savedMin : 0};
-        if (savedHour >= 0) {
-            btnTime.setText(String.format(Locale.US, "%02d:%02d", savedHour, savedMin));
-        }
+        btnTime.setText(String.format(Locale.US, "%02d:%02d", pickHour[0], pickMin[0]));
 
         btnTime.setOnClickListener(v -> {
             new TimePickerDialog(this, (tp, h, m) -> {
@@ -652,99 +641,42 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
             }
         });
 
-        new AlertDialog.Builder(this)
-                .setTitle(Obs.placeMgr())
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.nav_menu_schedule)
                 .setView(dialogView)
-                .setPositiveButton("确定", (d, w) -> {
-                    String title = etTitle.getText().toString().trim();
-                    if (title.isEmpty()) title = "打卡";
-                    long daysBit = 0;
-                    for (int i = 0; i < 7; i++) {
-                        if (cbs[i].isChecked()) daysBit |= (1L << i);
-                    }
-                    if (daysBit == 0) {
-                        GoUtils.DisplayToast(this, "请至少选择一天");
-                        return;
-                    }
-                    prefs.edit()
-                            .putInt("reminder_hour", pickHour[0])
-                            .putInt("reminder_min", pickMin[0])
-                            .putString("reminder_title", title)
-                            .putLong("reminder_days_bit", daysBit)
-                            .apply();
-                    // 取消旧的再设置新的
-                    cancelDailyReminder();
-                    scheduleDailyReminder(pickHour[0], pickMin[0], title, daysBit);
-                    String daySummary = dayBitsToSummary(daysBit);
-                    GoUtils.DisplayToast(this, "已设置每日 " + String.format(Locale.US, "%02d:%02d", pickHour[0], pickMin[0])
-                            + " (" + daySummary + ") 提醒");
-                })
+                .setPositiveButton("确定", null)
+                .setNegativeButton("取消", null)
                 .setNeutralButton("取消提醒", (d, w) -> {
-                    cancelDailyReminder();
-                    prefs.edit().putInt("reminder_hour", -1).apply();
+                    prefs.edit().putInt(ScheduleReminderManager.KEY_HOUR, -1).apply();
+                    ScheduleReminderManager.cancelAll(this);
                     GoUtils.DisplayToast(this, "已取消每日提醒");
                 })
-                .show();
-    }
-
-    /** 调度所有选中日的闹钟（为每一天分别设一个单独的闹钟） */
-    private void scheduleDailyReminder(int hour, int min, String title, long daysBit) {
-        Calendar now = Calendar.getInstance();
-        int today = now.get(Calendar.DAY_OF_WEEK) - 1; // 0=周日, 1=周一...
-        // 为每个选中的日期计算最近一次的时间，设一个闹钟
-        // 用不同的 requestCode 区分不同日期
-        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        if (am == null) return;
-
-        for (int dayIdx = 0; dayIdx < 7; dayIdx++) {
-            if ((daysBit & (1L << dayIdx)) == 0) continue; // 未选中
-
-            // 计算下一个 dayIdx 日期的 Calendar
-            Calendar cal = Calendar.getInstance();
-            cal.set(Calendar.HOUR_OF_DAY, hour);
-            cal.set(Calendar.MINUTE, min);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-
-            int currentDay = cal.get(Calendar.DAY_OF_WEEK) - 1;
-            int diff = dayIdx - currentDay;
-            if (diff < 0) diff += 7;
-            if (diff == 0 && cal.getTimeInMillis() <= System.currentTimeMillis()) diff = 7;
-            if (diff > 0) {
-                cal.add(Calendar.DAY_OF_YEAR, diff);
+                .create();
+        dialog.show();
+        // 校验失败时保持对话框不关闭
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            long daysBit = 0;
+            for (int i = 0; i < 7; i++) {
+                if (cbs[i].isChecked()) daysBit |= (1L << i);
             }
-
-            Intent intent = new Intent(this, WorkplaceReminderReceiver.class);
-            intent.putExtra(WorkplaceReminderManager.EXTRA_TITLE, "⏰ " + title);
-            intent.putExtra(WorkplaceReminderManager.EXTRA_MESSAGE, "到提醒时间了: " + title);
-            intent.putExtra(WorkplaceReminderManager.EXTRA_TYPE, "schedule");
-
-            int requestCode = 30000 + dayIdx; // 30000~30006
-            PendingIntent pi = PendingIntent.getBroadcast(
-                    this, requestCode, intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+            if (daysBit == 0) {
+                GoUtils.DisplayToast(this, "请至少选择一天");
+                return;
             }
-        }
-    }
-
-    private void cancelDailyReminder() {
-        // 取消所有 7 天的闹钟 (30000~30006)
-        for (int dayIdx = 0; dayIdx < 7; dayIdx++) {
-            Intent intent = new Intent(this, WorkplaceReminderReceiver.class);
-            PendingIntent pi = PendingIntent.getBroadcast(
-                    this, 30000 + dayIdx, intent,
-                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
-            if (pi != null) {
-                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                if (am != null) am.cancel(pi);
-                pi.cancel();
-            }
-        }
+            String title = etTitle.getText().toString().trim();
+            if (title.isEmpty()) title = "打卡";
+            prefs.edit()
+                    .putInt(ScheduleReminderManager.KEY_HOUR, pickHour[0])
+                    .putInt(ScheduleReminderManager.KEY_MIN, pickMin[0])
+                    .putString(ScheduleReminderManager.KEY_TITLE, title)
+                    .putLong(ScheduleReminderManager.KEY_DAYS_BIT, daysBit)
+                    .apply();
+            ScheduleReminderManager.scheduleAll(this);
+            String daySummary = dayBitsToSummary(daysBit);
+            GoUtils.DisplayToast(this, "已设置每日 " + String.format(Locale.US, "%02d:%02d", pickHour[0], pickMin[0])
+                    + " (" + daySummary + ") 提醒");
+            dialog.dismiss();
+        });
     }
 
     /** 将 daysBit 转为中文摘要，如"周一至周五" */
@@ -829,7 +761,8 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         TextView poiLatitude = poiView.findViewById(R.id.poi_latitude);
         ImageButton ibSave = poiView.findViewById(R.id.poi_save);
         ibSave.setOnClickListener(v -> {
-            recordCurrentLocation(mMarkLatLngMap.longitude, mMarkLatLngMap.latitude);
+            if (mMarkLatLngMap == null) return;
+            recordCurrentLocation(mMarkLatLngMap.longitude, mMarkLatLngMap.latitude, mMarkName);
             GoUtils.DisplayToast(this, getResources().getString(R.string.app_location_save));
         });
         ImageButton ibCopy = poiView.findViewById(R.id.poi_copy);
@@ -1130,10 +1063,7 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     /*============================== 历史记录 相关 ==============================*/
     private void initStoreHistory() {
         try {
-            // 定位历史
-            DataBaseHistoryLocation dbLocation = new DataBaseHistoryLocation(getApplicationContext());
-            mLocationHistoryDB = dbLocation.getWritableDatabase();
-            // 搜索历史
+            // 搜索历史；定位历史统一通过 LocationRepository 在后台线程写入
             DataBaseHistorySearch dbHistory = new DataBaseHistorySearch(getApplicationContext());
             mSearchHistoryDB = dbHistory.getWritableDatabase();
         } catch (Exception e) {
@@ -1146,8 +1076,9 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
     private List<Map<String, Object>> getSearchHistory() {
         List<Map<String, Object>> data = new ArrayList<>();
 
+        Cursor cursor = null;
         try {
-            Cursor cursor = mSearchHistoryDB.query(DataBaseHistorySearch.TABLE_NAME, null,
+            cursor = mSearchHistoryDB.query(DataBaseHistorySearch.TABLE_NAME, null,
                     DataBaseHistorySearch.DB_COLUMN_ID + " > ?", new String[] {"0"},
                     null, null, DataBaseHistorySearch.DB_COLUMN_TIMESTAMP + " DESC", null);
 
@@ -1161,84 +1092,78 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
                 searchHistoryItem.put(DataBaseHistorySearch.DB_COLUMN_LATITUDE_CUSTOM, cursor.getString(8));
                 data.add(searchHistoryItem);
             }
-            cursor.close();
         } catch (Exception e) {
             XLog.e("ERROR: getSearchHistory");
+        } finally {
+            if (cursor != null) cursor.close();
         }
 
         return data;
     }
 
+    private void saveHistoryRecord(String name, double lng, double lat, double[] wgs) {
+        if (mLocationRepository == null) return;
+        String safeName = name;
+        if (safeName == null || safeName.trim().isEmpty()) {
+            safeName = getApplicationContext().getString(R.string.history_location_default_name);
+        }
+        LocationRecord record = new LocationRecord(0, safeName,
+                new Coordinate(wgs[0], wgs[1], Coordinate.Type.WGS84),
+                new Coordinate(lng, lat, Coordinate.Type.BD09),
+                0);
+        mLocationRepository.save(record);
+    }
+
     // 记录请求的位置信息
-    private void recordCurrentLocation(double lng, double lat) {
+    private void recordCurrentLocation(double lng, double lat, String name) {
         //参数坐标系：bd09
-        final String safeCode = "";
-        final String ak = sharedPreferences.getString("setting_map_key", "");
-        double[] latLng = MapUtils.bd2wgs(lng, lat);
+        if (lng == 0.0 && lat == 0.0) return;
+        final String snapshotName = name;
+        final String ak = GoApplication.getBaiduApiKey(this);
+        final double[] latLng = MapUtils.bd2wgs(lng, lat);
+        if (ak.isEmpty()) {
+            saveHistoryRecord(snapshotName, lng, lat, latLng);
+            return;
+        }
         //bd09坐标的位置信息
-        String mapApiUrl = "https://api.map.baidu.com/reverse_geocoding/v3/?ak=" + ak + "&output=json&coordtype=bd09ll" + "&location=" + lat + "," + lng + "&mcode=" + safeCode;
+        String mapApiUrl = "https://api.map.baidu.com/reverse_geocoding/v3/?ak=" + ak
+                + "&output=json&coordtype=bd09ll" + "&location=" + lat + "," + lng;
 
         okhttp3.Request request = new okhttp3.Request.Builder().url(mapApiUrl).get().build();
         final Call call = mOkHttpClient.newCall(request);
         call.enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                //http 请求失败
                 XLog.e("HTTP: HTTP GET FAILED");
-                //插表参数
-                ContentValues contentValues = new ContentValues();
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LOCATION, mMarkName);
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_WGS84, String.valueOf(latLng[0]));
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_WGS84, String.valueOf(latLng[1]));
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP, System.currentTimeMillis() / 1000);
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_CUSTOM, Double.toString(lng));
-                contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_CUSTOM, Double.toString(lat));
-
-                DataBaseHistoryLocation.saveHistoryLocation(mLocationHistoryDB, contentValues);
+                saveHistoryRecord(snapshotName, lng, lat, latLng);
             }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 ResponseBody responseBody = response.body();
-                if (responseBody != null) {
-                    String resp = responseBody.string();
-                    try {
-                        JSONObject getRetJson = new JSONObject(resp);
-
-                        if (Integer.parseInt(getRetJson.getString("status")) == 0) { // 位置获取成功
-                            JSONObject posInfoJson = getRetJson.getJSONObject("result");
-                            String formatted_address = posInfoJson.getString("formatted_address");
-                            ContentValues contentValues = new ContentValues();
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LOCATION, formatted_address);
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_WGS84, String.valueOf(latLng[0]));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_WGS84, String.valueOf(latLng[1]));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP, System.currentTimeMillis() / 1000);
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_CUSTOM, Double.toString(lng));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_CUSTOM, Double.toString(lat));
-                            DataBaseHistoryLocation.saveHistoryLocation(mLocationHistoryDB, contentValues);
-                        } else {
-                            ContentValues contentValues = new ContentValues();
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LOCATION, mMarkName == null ? getRetJson.getString("message"): mMarkName);
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_WGS84, String.valueOf(latLng[0]));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_WGS84, String.valueOf(latLng[1]));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP, System.currentTimeMillis() / 1000);
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_CUSTOM, Double.toString(lng));
-                            contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_CUSTOM, Double.toString(lat));
-                            DataBaseHistoryLocation.saveHistoryLocation(mLocationHistoryDB, contentValues);
-                        }
-                    } catch (JSONException e) {
-                        XLog.e("JSON: resolve json error");
-                        ContentValues contentValues = new ContentValues();
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LOCATION, mMarkName == null ? getResources().getString(R.string.history_location_default_name) : mMarkName);
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LOCATION, mMarkName);
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_WGS84, String.valueOf(latLng[0]));
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_WGS84, String.valueOf(latLng[1]));
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_TIMESTAMP, System.currentTimeMillis() / 1000);
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LONGITUDE_CUSTOM, Double.toString(lng));
-                        contentValues.put(DataBaseHistoryLocation.DB_COLUMN_LATITUDE_CUSTOM, Double.toString(lat));
-                        DataBaseHistoryLocation.saveHistoryLocation(mLocationHistoryDB, contentValues);
-                    }
+                if (responseBody == null) {
+                    saveHistoryRecord(snapshotName, lng, lat, latLng);
+                    return;
                 }
+                String resp;
+                try {
+                    resp = responseBody.string();
+                } finally {
+                    responseBody.close();
+                }
+                String resolvedName = snapshotName;
+                try {
+                    JSONObject getRetJson = new JSONObject(resp);
+                    if (Integer.parseInt(getRetJson.getString("status")) == 0) { // 位置获取成功
+                        JSONObject posInfoJson = getRetJson.getJSONObject("result");
+                        resolvedName = posInfoJson.getString("formatted_address");
+                    } else if (resolvedName == null || resolvedName.trim().isEmpty()) {
+                        resolvedName = getRetJson.optString("message", null);
+                    }
+                } catch (Exception e) {
+                    XLog.e("JSON: resolve json error");
+                }
+                saveHistoryRecord(resolvedName, lng, lat, latLng);
             }
         });
     }
@@ -1411,156 +1336,14 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         return data;
     }
 
-    /*============================== 更新 相关 ==============================*/
-    private void initUpdateVersion() {
-        mDownloadManager =(DownloadManager) MainActivity.this.getSystemService(DOWNLOAD_SERVICE);
-
-        // 用于监听下载完成后，转到安装界面
-        mDownloadBdRcv = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                installNewVersion();
-            }
-        };
-        registerReceiver(mDownloadBdRcv, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
-    }
-
-    private void checkUpdateVersion(boolean result) {
-        // 移除原始项目的GitHub更新检查URL，避免暴露项目来源
-        String mapApiUrl = "";
-
-        if (mapApiUrl.isEmpty()) {
-            XLog.i(Obs.tag(), Obs.updateDisabled());
-            if (result) {
-                GoUtils.DisplayToast(this, "更新检查已禁用（未配置更新URL）");
-            }
-            return;
-        }
-
-        okhttp3.Request request = new okhttp3.Request.Builder().url(mapApiUrl).get().build();
-        final Call call = mOkHttpClient.newCall(request);
-        call.enqueue(new Callback() {
-            @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                XLog.i("更新检测失败");
-            }
-
-            @Override
-            public void onResponse(@NonNull Call call, @NonNull okhttp3.Response response) throws IOException {
-                ResponseBody responseBody = response.body();
-                if (responseBody != null) {
-                    String resp = responseBody.string();
-                    // 注意，该请求在子线程，不能直接操作界面
-                    runOnUiThread(() -> {
-                        try {
-                            JSONObject getRetJson = new JSONObject(resp);
-                            String curVersion = GoUtils.getVersionName(MainActivity.this);
-
-                            if (curVersion != null
-                                    && (!getRetJson.getString("name").contains(curVersion)
-                                    || !getRetJson.getString("tag_name").contains(curVersion))) {
-                                final android.app.AlertDialog alertDialog = new android.app.AlertDialog.Builder(MainActivity.this).create();
-                                alertDialog.show();
-                                alertDialog.setCancelable(false);
-                                Window window = alertDialog.getWindow();
-                                if (window != null) {
-                                    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);      // 防止出现闪屏
-                                    window.setContentView(R.layout.update);
-                                    window.setGravity(Gravity.CENTER);
-                                    window.setWindowAnimations(R.style.DialogAnimFadeInFadeOut);
-
-                                    TextView updateTitle = window.findViewById(R.id.update_title);
-                                    updateTitle.setText(getRetJson.getString("name"));
-                                    TextView updateTime = window.findViewById(R.id.update_time);
-                                    updateTime.setText(getRetJson.getString("created_at"));
-                                    TextView updateCommit = window.findViewById(R.id.update_commit);
-                                    updateCommit.setText(getRetJson.getString("target_commitish"));
-
-                                    TextView updateContent = window.findViewById(R.id.update_content);
-                                    final Markwon markwon = Markwon.create(MainActivity.this);
-                                    markwon.setMarkdown(updateContent, getRetJson.getString("body"));
-
-                                    Button updateCancel = window.findViewById(R.id.update_ignore);
-                                    updateCancel.setOnClickListener(v -> alertDialog.cancel());
-
-                                    /* 这里用来保存下载地址 */
-                                    JSONArray jsonArray = new JSONArray(getRetJson.getString("assets"));
-                                    JSONObject jsonObject = jsonArray.getJSONObject(0);
-                                    String download_url = jsonObject.getString("browser_download_url");
-                                    mUpdateFilename = jsonObject.getString("name");
-
-                                    Button updateAgree = window.findViewById(R.id.update_agree);
-                                    updateAgree.setOnClickListener(v -> {
-                                        alertDialog.cancel();
-                                        GoUtils.DisplayToast(MainActivity.this, getResources().getString(R.string.update_downloading));
-                                        downloadNewVersion(download_url);
-                                    });
-                                }
-                            } else {
-                                if (result) {
-                                    GoUtils.DisplayToast(MainActivity.this, getResources().getString(R.string.update_last));
-                                }
-                            }
-                        } catch (JSONException e) {
-                            XLog.e("ERROR: resolve json");
-                        }
-                    });
-                }
-            }
-        });
-    }
-
-    private void downloadNewVersion(String url) {
-        if (mDownloadManager == null) {
-            return;
-        }
-
-        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-        request.setAllowedOverRoaming(false);
-        request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        request.setTitle(GoUtils.getAppName(this));
-        request.setDescription("正在下载新版本...");
-        request.setMimeType("application/vnd.android.package-archive");
-
-        // DownloadManager不会覆盖已有的同名文件，需要自己来删除已存在的文件
-        File file = new File(getExternalFilesDir("Updates"), mUpdateFilename);
-        if (file.exists()) {
-            if(!file.delete()) {
-                return;
-            }
-        }
-        request.setDestinationUri(Uri.fromFile(file));
-
-        mDownloadId = mDownloadManager.enqueue(request);
-    }
-
-    private void installNewVersion() {
-        Intent install = new Intent(Intent.ACTION_VIEW);
-        Uri downloadFileUri = mDownloadManager.getUriForDownloadedFile(mDownloadId);
-        File file = new File(getExternalFilesDir("Updates"), mUpdateFilename);
-        if (downloadFileUri != null) {
-            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            // 在Broadcast中启动活动需要添加Intent.FLAG_ACTIVITY_NEW_TASK
-            install.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);    //添加这一句表示对目标应用临时授权该Uri所代表的文件
-            install.addCategory("android.intent.category.DEFAULT");
-            install.setDataAndType(ShareUtils.getUriFromFile(MainActivity.this, file), "application/vnd.android.package-archive");
-            startActivity(install);
-        } else {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
-            intent.addCategory("android.intent.category.DEFAULT");
-            startActivity(intent);
-        }
-    }
-
     /*============================== 百度地图 API Key 配置检查 ==============================*/
     private void checkBaiduApiKey() {
-        SharedPreferences prefs = getSharedPreferences("baidu_map_prefs", MODE_PRIVATE);
-        String apiKey = prefs.getString("api_key", "");
+        SharedPreferences prefs = getSharedPreferences(GoApplication.PREFS_BAIDU, MODE_PRIVATE);
+        String apiKey = prefs.getString(GoApplication.KEY_BAIDU_API, "");
         if (!apiKey.isEmpty()) return;
 
         final String packageName = getPackageName();
-        final String sha1 = "94:CB:8F:A3:59:B7:F7:BE:51:31:F6:D3:46:BE:68:AE:BF:A8:15:BF";
+        final String sha1 = getSigningSha1();
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -1639,9 +1422,13 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         builder.setPositiveButton("确定", (dialog, which) -> {
             String key = input.getText().toString().trim();
             if (!key.isEmpty()) {
-                prefs.edit().putString("api_key", key).apply();
-                // 直接重启 Activity，GoApplication 会从 SharedPreferences 读取 key 重新初始化
-                recreate();
+                prefs.edit().putString(GoApplication.KEY_BAIDU_API, key).apply();
+                // 应用启动时 Key 为空跳过了 SDK 初始化，此处补做初始化后再重建界面
+                if (GoApplication.initBaiduSdk(getApplicationContext())) {
+                    recreate();
+                } else {
+                    GoUtils.DisplayToast(this, "地图 SDK 初始化失败，请检查 Key 后重启应用");
+                }
             } else {
                 GoUtils.DisplayToast(this, "Key 不能为空");
                 checkBaiduApiKey();
@@ -1649,5 +1436,36 @@ public class MainActivity extends BaseActivity implements SensorEventListener {
         });
         builder.setNegativeButton("退出", (dialog, which) -> finish());
         builder.show();
+    }
+
+    /** 运行时读取当前安装包签名 SHA1，避免硬编码与换签名后不一致 */
+    @SuppressWarnings("deprecation")
+    private String getSigningSha1() {
+        try {
+            PackageManager pm = getPackageManager();
+            Signature[] signatures;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                if (info.signingInfo == null) return "获取失败";
+                signatures = info.signingInfo.hasMultipleSigners()
+                        ? info.signingInfo.getApkContentsSigners()
+                        : info.signingInfo.getSigningCertificateHistory();
+            } else {
+                PackageInfo info = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+                signatures = info.signatures;
+            }
+            if (signatures == null || signatures.length == 0) return "获取失败";
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] digest = md.digest(signatures[0].toByteArray());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                if (sb.length() > 0) sb.append(':');
+                sb.append(String.format("%02X", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            XLog.e(Obs.tag(), e);
+            return "获取失败";
+        }
     }
 }
