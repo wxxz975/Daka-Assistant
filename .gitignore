@@ -15,3 +15,6 @@ keystore/
 .env
 secrets.properties
 assets/
+
+# 编译输出目录（APK、mapping、manifest 报告等）
+/app/build/outputs/
